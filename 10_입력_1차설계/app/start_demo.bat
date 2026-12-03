@@ -12,5 +12,5 @@ if errorlevel 1 (
   echo [CHECK FAILED] Fix the items above and run again. Press any key to start anyway.
   pause
 )
-"%PYEXE%" app\server.py --open "?ui=pro&video" %*
+"%PYEXE%" app\server.py --no-fill --open "?ui=pro&video" %*
 pause

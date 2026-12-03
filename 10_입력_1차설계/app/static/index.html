@@ -1090,7 +1090,9 @@ $('#optimize').onclick=async()=>{
       if(!rq.ok)throw new Error(STALE+(q.error?` (${q.error})`:''));
       if(q.error)throw new Error(q.error);
       if(q.frames){S.opt.queue.push(...q.frames);S.opt.n+=q.frames.length;}
-      if(!q.frames||!q.frames.length)$('#optText').textContent='준비 중';
+      if(!S.opt.n&&(!q.frames||!q.frames.length)){   // 첫 장면 전: 서버가 지금 무엇을 하는지 그대로 보여 줌 (예전엔 '준비 중' 만 떠서 멈춘 것처럼 보임)
+        const msg=`${q.stage||'준비 중'} · ${Math.round(q.elapsed||0)}초`+(q.detail?` — ${q.detail}`:'');
+        $('#optText').textContent=msg;const b=$('#optBan');if(b&&!b.hidden){const t=b.querySelector('.t');if(t)t.textContent=msg;}}
       if(q.done){S.opt.res=q.result;S.opt.done=true;}
     }
     await play;

@@ -71,7 +71,7 @@ def replay_ok():
 
 def db_ok():
     """시연에 필요한 것은 폰 거치대(P01) 초기 설계 · 최적화 결과뿐 — 전체 DB(TV · 글래스 포함)가 없으면 그 둘만 바로 채움(약 15초).
-    나머지는 서버가 켜질 때 뒤에서 채움. (예전: 전체 DB 표시 파일이 없으면 무조건 실패)"""
+    나머지는 start.bat 서버가 뒤에서 채움 (start_demo 는 데모와 겹치지 않게 안 채움). (예전: 전체 DB 표시 파일이 없으면 무조건 실패)"""
     from formproof_input import memo
     if os.path.exists(memo.marker()):
         return True, "결과 DB 채워짐"
@@ -80,7 +80,7 @@ def db_ok():
     if failed:
         return False, (f"폰 거치대 결과 계산 실패({', '.join(failed)}) → 위 오류 내용을 알려 주세요. "
                        "다시 시도:  .venv\\Scripts\\python.exe -m formproof_input.memo P01 P01-opt")
-    return True, "시연용 폰 거치대 결과 채움 (TV · 글래스는 서버가 뒤에서 채움)"
+    return True, "시연용 폰 거치대 결과 채움 (TV · 글래스는 누를 때 계산)"
 
 
 def final_ok():

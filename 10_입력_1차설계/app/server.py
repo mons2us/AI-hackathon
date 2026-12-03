@@ -521,6 +521,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--share", action="store_true", help="사내 다른 PC 에서도 접속 (--host 0.0.0.0 과 같음)")
+    ap.add_argument("--no-fill", action="store_true", help="템플릿 결과 DB 를 뒤에서 채우지 않음 (실시간 데모: 계산이 데모 요청과 겹치지 않게)")
     ap.add_argument("--open", default="", help="브라우저로 열 주소 뒷부분 (예: '?ui=pro&video' — 실시간 데모 화면)")
     a = ap.parse_args()
     if a.share:
@@ -536,7 +537,8 @@ def main():
         print(f"\n포트 {a.port} 를 이미 다른 서버가 쓰고 있습니다. 예전 서버 창(검은 창)을 닫고 다시 실행하세요."
               f"\n(다른 포트: start.bat --port 8766)\n", flush=True)
         sys.exit(1)
-    threading.Thread(target=fill_template_db, daemon=True).start()
+    if not a.no_fill:
+        threading.Thread(target=fill_template_db, daemon=True).start()
     if a.host in ("0.0.0.0", ""):
         ips = lan_ips()
         print("\n다른 PC 에서 접속 (같은 사내망, 브라우저 주소창에 입력):", flush=True)
