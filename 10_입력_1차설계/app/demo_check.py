@@ -83,6 +83,22 @@ def db_ok():
     return True, "시연용 폰 거치대 결과 채움 (TV · 글래스는 누를 때 계산)"
 
 
+def first_ok():
+    """초기 설계가 영상과 같은지: 미충족 4개(떨림 30.5 Hz · 온도 32.57 °C · 휨 0.967 mm · 흔들림 5.58배), 충격 17.4 MPa 충족."""
+    import tempfile
+    from formproof_input import integral
+    with tempfile.TemporaryDirectory() as d:
+        rep = integral.design("", out=d)
+    rows = {r["key"]: r for r in rep["judge"]["rows"]}
+    want = {"f1": (30.5, False), "Tmax": (32.57, False), "touch": (0.967, False), "stress": (17.4, True), "shake": (5.58, False)}
+    bad = [f"{k} {rows[k]['value'] if k in rows else '없음'}" for k, (v, ok) in want.items()
+           if k not in rows or abs(rows[k]["value"] - v) > 0.02 * abs(v) or bool(rows[k]["ok"]) != ok]
+    fails = [k for k in want if k in rows and not rows[k]["ok"]]
+    if bad:
+        return False, f"영상과 다름: {', '.join(bad)} (미충족 {len(fails)}개: {', '.join(fails)})"
+    return True, "미충족 4개(떨림 · 폰 온도 · 휨 · 흔들림) · 충격 충족 — 영상과 같음"
+
+
 def final_ok():
     from formproof_input import inverse as I
     res = I.run(DEMO_SELECTION)
@@ -111,6 +127,7 @@ def main():
         check("경로 재생 조건", replay_ok)
     check("결과 DB", db_ok)
     if all(results):
+        check("초기 설계 (영상과 같은 미충족 4개)", first_ok)
         check("최종 형상 (영상과 같은 결과)", final_ok)
     if "--no-port" not in sys.argv:
         check("포트", port_ok)
