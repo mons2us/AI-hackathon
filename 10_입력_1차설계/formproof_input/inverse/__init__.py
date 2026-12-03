@@ -223,9 +223,25 @@ def hybrid_pack(sel, B=None):
     B = B or backend()
     # 탐색 벌점에 실제로 들어가는 기준만 비교 (물리 AI 가 예측하지 않는 항목 — 층간 · 흔들림 — 은 탐색 경로를 바꾸지 않음)
     eff = set(getattr(B, "trace_keys", ("f1", "Tmax", "touch", "stress")))
-    if set(sel) & eff != set(p["selection"]) & eff or B.id != p["backend"]:
+    if set(sel) & eff != set(p["selection"]) & eff:
+        return None
+    if B.id != p["backend"] and _model_id() != p["backend"]:
+        # 재생은 묶음에 든 프레임만 쓰므로 PyTorch 가 없어도 됨 — 모델 파일(results_fp11.zip)이 묶음을 만든 모델과 같은지만 확인
+        # (예전엔 PyTorch 설치 실패 · 사내 프록시로 학습 모델을 못 띄우면 영상과 다른 대체 모델 경로가 돌았음)
         return None
     return p
+
+
+def _model_id():
+    """학습 모델 파일의 표시 (TorchBackend.id 와 같은 식) — PyTorch 없이 계산. 파일이 없으면 None."""
+    try:
+        files = model_files()
+        if not files:
+            return None
+        from .real import _sha_file
+        return f"fp11-{_sha_file(files[0])}-{_sha_file(files[1])}"
+    except Exception:                                            # noqa: BLE001
+        return None
 
 
 def run(selection, on_frame=None, use_cache=True, iters=None, every=None, lim_override=None):

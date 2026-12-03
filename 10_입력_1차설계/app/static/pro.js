@@ -132,6 +132,16 @@ window.finishOpt=async function(r){
   stage('done');
 };
 const _vd=$('#vDraw').onclick;$('#vDraw').onclick=()=>{_vd();B.classList.toggle('drawing',!!V3.drawing);};
+// 시연 모드(?video): [도면] 을 누르면 결선 영상처럼 A3 도면을 화면 가득 보여 줌 — 클릭 · Esc 로 닫으면 원래 화면(도면은 3D 창에 그대로)
+if(new URLSearchParams(location.search).has('video')){
+  const lb=document.createElement('div');lb.id='drawLB';
+  lb.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(8,12,22,.92);display:none;align-items:center;justify-content:center;cursor:zoom-out';
+  lb.innerHTML='<img style="max-width:96vw;max-height:94vh;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.6);border-radius:4px" alt="제작 도면">';
+  document.body.appendChild(lb);const close=()=>{lb.style.display='none';};lb.onclick=close;
+  addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+  const _vd2=$('#vDraw').onclick;$('#vDraw').onclick=()=>{_vd2();const src=$('#imgDraw').getAttribute('src');
+    if(V3.drawing&&src){lb.querySelector('img').src=src;lb.style.display='flex';}};
+}
 const _cmp=window.cmpToggle;
 window.cmpToggle=function(on){_cmp(on);B.classList.toggle('cmpon',!!(V3.cmp&&V3.cmp.on));relayout();};
 

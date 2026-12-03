@@ -961,6 +961,16 @@ function readouts(it,iters,m){$('#roIt').textContent=it==null?'–':`${it}/${ite
   const sh=S.rows.filter(x=>!x.ref);$('#roOk').textContent=sh.length?`${sh.filter(x=>x.ok).length}/${sh.length}`:'–';}
 // 최적화 연출 시간: AI 탐색 50 s, 정밀 계산 60 s (주소에 ?optfast=1 이면 1/10 — 시험용, ?optscale=0.3 처럼 배율 지정 가능 — 영상용)
 const OPT_SCALE=new URLSearchParams(location.search).has('optfast')?0.1:(+new URLSearchParams(location.search).get('optscale')||1),OPT_AI_MS=50000*OPT_SCALE,OPT_FEM_MS=60000*OPT_SCALE;
+// 결선 영상(v28~v35)과 같은 최적화 화면: 녹화 도구 rec28.py 의 SIDE() 그대로 — 자전거 · 폰 · 핸들바를 끄고 거치대만 위에서 내려다봄 (fov 13).
+// 발표자가 최적화 중 3D 창을 직접 돌리면 그 뒤로는 시점을 건드리지 않음. 끄기: 주소에 &optview=free
+const OPT_SIDE=new URLSearchParams(location.search).get('optview')!=='free',OPT_PICK_MS=5000*OPT_SCALE;   // AI 후보 31개 비교 장면 유지 (영상처럼 읽을 시간)
+function optSideView(){
+  if(!OPT_SIDE||!V3.mount||V3.optUser)return;
+  if($('#vBike').classList.contains('on'))$('#vBike').click();
+  if($('#vPhone').classList.contains('on'))$('#vPhone').click();
+  if(V3.handlebar)V3.handlebar.visible=false;
+  V3.cam.fov=13;V3.cam.position.set(38,55+1150,40);V3.ctl.target.set(38,55,40);V3.cam.updateProjectionMatrix();V3.ctl.update();
+}
 async function finishOpt(r){
   const g=r.gate,O=S.opt,rows=optRows(),n=rows.length;
   optStage(2);setPhase('정밀 계산 중','정밀 계산');guide('4 물리 최적화','최종 형상을 정밀 시뮬레이션으로 다시 판정합니다');O.fem=true;O.femDone=false;O.gauge=0;O.fin={};
@@ -1055,6 +1065,8 @@ $('#optimize').onclick=async()=>{
     s.mat=V3.grayMat||(V3.grayMat=new THREE.MeshStandardMaterial({color:0xc3c8cf,roughness:0.6,metalness:0}));
     const el=$(SMALL[i]),lb=el.querySelector('.lab'),b=el.querySelector('.leg b');if(lb)lb.textContent='흔들림 · 검증 때 계산';if(b)b.textContent='–';});
   if(V3.kind!=='close')view('close');
+  V3.optUser=false;if(!V3.optUserHook){V3.optUserHook=1;V3.ctl.addEventListener('start',()=>{if(S.opt)V3.optUser=true;});}
+  optSideView();
   try{
     const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
     const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);
@@ -1062,10 +1074,13 @@ $('#optimize').onclick=async()=>{
     // 장면 사이(10회 간격)에는 단계 숫자 · 막대만 시간에 맞춰 이어서 올라감.
     const play=new Promise(res=>{let t0=null,last=null;const h=setInterval(()=>{const o=S.opt,now=performance.now();
       // 영상 녹화용 한 장씩 재생 (window.FP_STEP): 녹화 도구가 FP_STEP_N=1 로 한 프레임씩 넘김 (그래픽 가속 없는 녹화 환경에서 프레임이 밀리지 않게)
-      if(window.FP_STEP){if(o.queue.length&&window.FP_STEP_N>0){const f=o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);last=f;window.FP_STEP_N--;}
+      if(window.FP_STEP){if(o.queue.length&&window.FP_STEP_N>0){const f=o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);optSideView();last=f;window.FP_STEP_N--;}
         if(!o.queue.length&&o.done){clearInterval(h);res();}return;}
-      while(o.queue.length){const f=o.queue[0];if(t0==null)t0=now-OPT_AI_MS*f.it/f.iters;
-        if(now-t0<OPT_AI_MS*f.it/f.iters)break;o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);last=f;}
+      // 한 번에 한 장면만: 화면 그리기가 늦어 예정 시각을 넘기면 몰아서 건너뛰지 않고 재생 시간을 늘림 (녹화 영상처럼 장면이 빠짐없이 보이게)
+      if(o.queue.length){const f=o.queue[0];if(t0==null)t0=now-OPT_AI_MS*f.it/f.iters;const due=t0+OPT_AI_MS*f.it/f.iters;
+        if(now>=due){o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);optSideView();last=f;
+          if(now-due>300)t0=now-OPT_AI_MS*f.it/f.iters;
+          if(f.stage==='pick')t0=performance.now()-OPT_AI_MS*f.it/f.iters+OPT_PICK_MS;}}   // AI 후보 비교 장면은 OPT_PICK_MS 동안 유지
       if(last&&t0!=null){const it=Math.min(last.iters,Math.floor(last.iters*(now-t0)/OPT_AI_MS)),nx=o.queue.length?o.queue[0].it:(o.done?last.iters:last.it+9);
         const shown=Math.max(last.it,Math.min(it,nx));$('#optBar').style.width=`${100*shown/last.iters}%`;readouts(shown,last.iters,last.mass_g);}
       if(!o.queue.length&&o.done&&(!last||now-t0>=OPT_AI_MS*last.it/last.iters)){clearInterval(h);res();}},100);});

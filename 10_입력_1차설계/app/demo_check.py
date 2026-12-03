@@ -47,21 +47,18 @@ def packages():
     return not missing, "모두 있음" if not missing else f"없음: {', '.join(missing)} → app\\setup.bat 다시 실행"
 
 
-def torch_ok():
-    try:
-        import torch
-    except Exception as e:  # noqa: BLE001
-        return False, (f"PyTorch 없음 ({e}) → 없으면 최적화가 경로 재생이 아니라 그 자리 탐색(수 분, 형상 다름). "
-                       "설치: .venv\\Scripts\\python.exe -m pip install torch")
-    return True, f"PyTorch {torch.__version__}"
-
-
-def backend_ok():
+def model_ok():
+    """학습 모델 파일 (results_fp11.zip · grid_meta.npz). 시연 경로 재생은 PyTorch 없이도 됨 — 모델 파일이 경로를 만든 모델과 같은지만 봄."""
     from formproof_input import inverse as I
-    B = I.backend()
-    if getattr(B, "id", None) is None or B.__class__.__name__ == "AnchorBackend":
-        return False, f"학습 모델이 아니라 대체 모델로 돎 ({getattr(B, 'reason', '')})"
-    return True, f"{B.name}"
+    files = I.model_files()
+    if not files:
+        return False, "학습 모델 파일 없음 → models\\results_fp11.zip · models\\grid_meta.npz 확인"
+    try:
+        import torch  # noqa: F401
+        t = "PyTorch 있음 (다른 항목 조합도 학습 모델로 그 자리 탐색 가능)"
+    except Exception:  # noqa: BLE001
+        t = "PyTorch 없음 — 시연 경로 재생에는 필요 없음"
+    return True, f"{os.path.basename(os.path.dirname(os.path.dirname(files[0])))} · {t}"
 
 
 def replay_ok():
@@ -104,9 +101,8 @@ def main():
     print("FormProof 실시간 데모 사전 점검", flush=True)
     check("파이썬", py_version)
     check("패키지", packages)
-    if check("PyTorch", torch_ok):
-        if check("학습 모델", backend_ok):
-            check("경로 재생 조건", replay_ok)
+    if check("학습 모델", model_ok):
+        check("경로 재생 조건", replay_ok)
     check("결과 DB", db_ok)
     if all(results):
         check("최종 형상 (영상과 같은 결과)", final_ok)
