@@ -96,17 +96,27 @@ def marker():
 def fill(names=None, log=print):
     import tempfile
     import time
+    failed = []
     for name, fn in jobs():
         if names and name not in names:
             continue
         t = time.time()
-        with tempfile.TemporaryDirectory() as d:
-            fn(d)
-        log(f"{name}: {time.time() - t:.1f} s")
-    if not names:                                       # 전부 채움 표시 -> 서버가 시작할 때 다시 돌지 않음
+        try:                                            # 한 항목이 실패해도 나머지는 채움 (예전: 첫 오류에서 멈춰 데모용 P01 도 비고 표시 파일도 안 생김)
+            with tempfile.TemporaryDirectory() as d:
+                fn(d)
+            log(f"{name}: {time.time() - t:.1f} s")
+        except Exception as e:                          # noqa: BLE001
+            import traceback
+            failed.append(name)
+            log(f"{name}: 실패 — {type(e).__name__}: {e}")
+            traceback.print_exc()
+    if failed:
+        log(f"실패 {len(failed)}개: {', '.join(failed)} (나머지는 채움)")
+    elif not names:                                     # 전부 채움 표시 -> 서버가 시작할 때 다시 돌지 않음
         open(marker(), "w").close()
+    return failed
 
 
 if __name__ == "__main__":
     import sys
-    fill(sys.argv[1:] or None)
+    sys.exit(1 if fill(sys.argv[1:] or None) else 0)
