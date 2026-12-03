@@ -14,6 +14,7 @@
 |---|---|---|
 | 처음 한 번: 패키지 · PyTorch(없어도 시연 가능) · 결과 DB(약 3분) · 사전 점검 | `app\setup.bat` | `pip install -r app/requirements.txt` → `python3 -m formproof_input.memo` |
 | 시연: 사전 점검 → 서버 → 데모 화면(`?ui=pro&video`) 자동으로 열림 | `app\start_demo.bat` | `app/start_demo.sh` |
+| 시연 + 다른 PC 에서 접속: 위와 같고 사내망 공유(방화벽 8765 허용). 검은 창에 나오는 `http://<이 PC IP>:8765/?ui=pro&video` 를 다른 PC 브라우저에 입력 — 설치 필요 없음 | `app\start_demo_share.bat` | `app/start_demo_share.sh` |
 | (선택) 자동 리허설: 끝까지 눌러 보고 화면 저장 · 도면 미리 생성 | `python app\demo_rehearse.py 폴더` | 같음 |
 
 - **사전 점검** `app/demo_check.py`: 파이썬 · 패키지 · 학습 모델(PyTorch 유무 표시) · 경로 재생 조건 · 결과 DB · 최종 형상(5/5 · 80.1 g) · 포트를 확인해 "데모 준비 완료" 또는 고칠 방법을 출력.

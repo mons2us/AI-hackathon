@@ -558,7 +558,7 @@ def main():
         ips = lan_ips()
         print("\n다른 PC 에서 접속 (같은 사내망, 브라우저 주소창에 입력):", flush=True)
         for ip in ips or ["(이 PC 의 IP 를 찾지 못함 — 명령 프롬프트에서 ipconfig 로 IPv4 주소 확인)"]:
-            print(f"    http://{ip}:{a.port}" if ips else f"    {ip}", flush=True)
+            print(f"    http://{ip}:{a.port}/{a.open.lstrip('/')}" if ips else f"    {ip}", flush=True)   # 데모: 주소 뒷부분(?ui=pro&video)까지
         print("  안 열리면: 이 PC 의 Windows 방화벽에서 Python(또는 포트 %d) 들어오는 연결 허용\n" % a.port, flush=True)
     if not a.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(f"http://localhost:{a.port}/{a.open.lstrip('/')}")).start()
