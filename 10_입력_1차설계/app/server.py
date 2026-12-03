@@ -521,6 +521,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--share", action="store_true", help="사내 다른 PC 에서도 접속 (--host 0.0.0.0 과 같음)")
+    ap.add_argument("--open", default="", help="브라우저로 열 주소 뒷부분 (예: '?ui=pro&video' — 실시간 데모 화면)")
     a = ap.parse_args()
     if a.share:
         a.host = "0.0.0.0"
@@ -528,7 +529,7 @@ def main():
     t = time.time()
     pipeline.matcher()                                     # warm up: template references for sketch matching
     import cadquery  # noqa: F401  (first import is slow; do it before the first request)
-    print(f"준비 완료 ({time.time() - t:.1f}s) → http://localhost:{a.port}", flush=True)
+    print(f"준비 완료 ({time.time() - t:.1f}s) → http://localhost:{a.port}/{a.open.lstrip('/')}", flush=True)
     try:
         srv = Server((a.host, a.port), Handler)
     except OSError:
@@ -543,7 +544,7 @@ def main():
             print(f"    http://{ip}:{a.port}" if ips else f"    {ip}", flush=True)
         print("  안 열리면: 이 PC 의 Windows 방화벽에서 Python(또는 포트 %d) 들어오는 연결 허용\n" % a.port, flush=True)
     if not a.no_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(f"http://localhost:{a.port}")).start()
+        threading.Timer(0.5, lambda: webbrowser.open(f"http://localhost:{a.port}/{a.open.lstrip('/')}")).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

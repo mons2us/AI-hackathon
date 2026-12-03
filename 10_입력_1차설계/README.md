@@ -8,6 +8,22 @@
                         └→ 1차 설계 CAD(STEP)·도면(DXF/PDF)·STL + 기준 판정(report.json)
 ```
 
+## 실시간 데모 (결선 영상 v35 와 같은 화면 · 결과, 2026-12-03 확인)
+
+| 할 일 | 윈도우 | 리눅스 |
+|---|---|---|
+| 처음 한 번: 패키지 · PyTorch · 결과 DB(약 3분) · 사전 점검 | `app\setup.bat` | `pip install -r app/requirements.txt torch` → `python3 -m formproof_input.memo` |
+| 시연: 사전 점검 → 서버 → 데모 화면(`?ui=pro&video`) 자동으로 열림 | `app\start_demo.bat` | `app/start_demo.sh` |
+| (선택) 자동 리허설: 끝까지 눌러 보고 화면 저장 · 도면 미리 생성 | `python app\demo_rehearse.py 폴더` | 같음 |
+
+- **사전 점검** `app/demo_check.py`: 파이썬 · 패키지 · PyTorch · 학습 모델 · 경로 재생 조건 · 결과 DB · 최종 형상(5/5 · 80.1 g) · 포트를 확인해 "데모 준비 완료" 또는 고칠 방법을 출력.
+- **누르는 순서**: 키보드 **1** → [설계 사양] → [확정] → [초기 설계 만들기] → 떨림 주파수 · 폰 온도 상승 · 화면 누를 때 휨 · 흔들림 (**충격은 누르지 말 것**) → [물리 기반 최적화 실행] (약 1분) → [도면] (처음 약 13~17초).
+- **최적화는 미리 계산한 경로 재생**(화면 기록에 "계산 기록 재생" 표시). 다른 항목 조합을 고르거나 PyTorch 가 없으면 그 자리 탐색으로 바뀌어 수 분 이상 · 형상 다름 — 사전 점검이 이를 잡아냄.
+- **PyTorch**: `setup.bat` 이 download.pytorch.org 를 먼저, 막히면 PyPI 에서 설치. 예전 3b 단계(`inverse check`, 약한 CPU 에서 30분+)는 빼고 마지막에 사전 점검으로 대신.
+- 설치 후에는 인터넷 불필요. 연출을 짧게: `start_demo.bat --open "?ui=pro&video&optscale=0.6"`.
+- 확인 (2026-12-03, 리눅스 · Python 3.13, 새로 받은 feature/gui-ai): setup → start_demo → 자동 리허설로 끝까지 — 94.9 → 80.1 g · 152.4 Hz · 20.87 °C · 0.038 mm · 3.6 MPa · 흔들림 1.41배 · 5/5 충족, 화면 오류 없음, 영상 v35 와 같은 수치. **윈도우 사내 PC 는 아직 미확인 — 시연 PC 에서 setup 후 start_demo 로 리허설 필수.**
+- 일체형(GRIP=3) 모드(`start_onepiece.bat`)는 팀원 브랜치 `sosopapa-local` 에만 있음 — 이 데모(영상 v35)와는 다른 경로.
+
 ## 결선 시연 절차 (데모 영상 v28 과 같은 순서, 2026-11-19 확인)
 
 새로 받은 저장소(feature/gui-ai)에서 `setup` → 서버 → 아래 순서로 끝까지 눌러 오류 없이 영상과 같은 결과가 나오는 것을 확인함 (리눅스, Python 3.13).
