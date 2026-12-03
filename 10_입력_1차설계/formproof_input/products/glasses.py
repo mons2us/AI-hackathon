@@ -17,6 +17,7 @@ import numpy as np
 from scipy import ndimage
 
 from .. import progress
+from .. import stage as _stage
 
 SOURCES = {
     "weight41": dict(title="SammyGuru 보도: 표준 렌즈 기준 약 41 g, 이전 보도 46–50 g, Snapdragon AR1 Gen 1, 12 MP, 스피커 2 · 마이크 4",
@@ -966,7 +967,7 @@ def drawing(body, lenses, info, geo, mb, png, pdf):
     for p in info["pods"]:
         ax[2].add_patch(plt.Rectangle((p["y0"], p["z"] - p["h"] / 2), p["y1"] - p["y0"], p["h"], fill=False, ec="#e4572e", ls="--"))
     ax[2].text(info["pods"][0]["y0"] + 2, info["pods"][0]["z"] + 8, "부품실 (SoC · 배터리)", fontsize=8, color="#e4572e")
-    fig.suptitle(f"AI 글래스 — 1차 설계 · {STYLES[geo['style']]['name']} · {MAT['name']} · 예상 {mb['total_g']} g · 단위 mm", fontsize=12)
+    fig.suptitle(f"AI 글래스 — {_stage.name('1차 설계')} · {STYLES[geo['style']]['name']} · {MAT['name']} · 예상 {mb['total_g']} g · 단위 mm", fontsize=12)
     fig.savefig(png, dpi=170, bbox_inches="tight")             # 메인 창에 크게 띄워도 글자 선명하게
     fig.savefig(pdf, bbox_inches="tight")
     plt.close(fig)

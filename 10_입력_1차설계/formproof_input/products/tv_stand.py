@@ -17,6 +17,7 @@ import time
 import numpy as np
 
 from .. import progress
+from .. import stage as _stage
 from ..sketch import Matcher, ink_points
 
 SOURCES = {
@@ -534,7 +535,7 @@ def sketch_png(tid, tv, path, zc=None):
         ax.plot(s[:, 0], s[:, 1], c="#222", lw=1.6)
     ax.axhline(0, c="#888", lw=1)
     ax.set_aspect("equal")
-    ax.set_title(f"{tid} {BY_ID[tid]['name']} — 정면 (1차 설계 윤곽, mm)", fontsize=10)
+    ax.set_title(f"{tid} {BY_ID[tid]['name']} — 정면 ({_stage.name('1차 설계')} 윤곽, mm)", fontsize=10)
     ax.grid(alpha=.25)
     fig.tight_layout()
     fig.savefig(path, dpi=120)
@@ -569,7 +570,7 @@ def drawing(body, info, tv, T, png, pdf, mass_kg):
     ax[2].plot(Q[:, 0], Q[:, 1], c="#e4572e", lw=.8, ls=":")
     ax[2].text(0, P[:, 1].min() - 40, "빨강 = 바퀴 접지 (넘어짐 다각형)", ha="center", fontsize=8, color="#e4572e")
     ax[0].text(c[0], c[2], f"화면 {tv['size_in']}형\n{tv['mass_kg']} kg", ha="center", va="center", color="#555")
-    fig.suptitle(f"TV 스탠드 (이동식) — 1차 설계 {T['id']} {T['name']} · {MAT['name']} · 스탠드 {mass_kg:.1f} kg · 단위 mm", fontsize=12)
+    fig.suptitle(f"TV 스탠드 (이동식) — {_stage.name('1차 설계')} {T['id']} {T['name']} · {MAT['name']} · 스탠드 {mass_kg:.1f} kg · 단위 mm", fontsize=12)
     fig.savefig(png, dpi=170, bbox_inches="tight")             # 메인 창에 크게 띄워도 글자 선명하게
     fig.savefig(pdf, bbox_inches="tight")
     plt.close(fig)

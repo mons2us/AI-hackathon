@@ -687,7 +687,7 @@ $('#vDraw').onclick=()=>{if(V3.cmp&&V3.cmp.on)cmpToggle(false);V3.drawing=!V3.dr
 $$('#vMain .vt, #imgDraw').forEach(el=>el.addEventListener('pointerdown',e=>e.stopPropagation()));
 init3d();
 // 서버 버전 확인: 화면만 새것이고 서버가 예전 것이면(업데이트 뒤 서버를 다시 안 켬, 서버 창 두 개) 바로 알려 줌
-const APP_V='2026-11-17c';
+const APP_V='2026-12-03d';
 const STALE='서버가 이 화면과 다른 버전이거나 서버 창이 두 개 떠 있습니다. 열려 있는 서버 창(검은 창)을 모두 닫고 app\\start.bat 을 다시 실행한 뒤 이 페이지를 새로고침해 주세요.';
 fetch('/api/version').then(r=>r.ok?r.json():null).then(v=>{if(!v||v.version!==APP_V){const t=$('#toast');t.textContent=STALE;t.style.display='block';clearTimeout(t._h);}}).catch(()=>{});
 
@@ -905,6 +905,7 @@ function spark(){
   const c=$('#optSpark');if(!c||!c.clientWidth)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
   if(c.width!==Math.round(W*dpr)||c.height!==Math.round(H*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);}
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  if((S.opt||S.optLast||{}).dim)return sparkDim(c,g,W,H);
   const O=S.opt||S.optLast||{},h=O.hist||[],N=O.iters||120,NX=N*1.75,L=8,Rr=8,T=18,B=14,pw=W-L-Rr,ph=H-T-B,rows=optRows();
   const X=i=>L+i/NX*pw,Y=r=>T+(1-Math.min(1,Math.max(0,r)))*ph,xN=X(N);
   const FS=H>230?12.5:10.5;g.font=FS+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.textBaseline='middle';
@@ -957,7 +958,7 @@ new ResizeObserver(()=>spark()).observe($('#vS3'));
 function optStage(n){$('#stp1').className='stp '+(n===1?'on':n>1?'done':'');$('#stpR').className='stp '+(n===1.5?'on':n>1.5?'done':'');$('#stp2').className='stp '+(n===2?'on':n>2?'done':'');}
 // 하이브리드 경로(AI 탐색 → 후보 정밀 계산 → 정밀 최적화)일 때 단계 이름: ① AI 탐색 ② 정밀 최적화 ③ 최종 검증
 function hybridSteps(on){$('#stpR').hidden=!on;$('#stp2').textContent=on?'③ 검증':'② 정밀 계산';}
-function readouts(it,iters,m){$('#roIt').textContent=it==null?'–':`${it}/${iters}`;$('#roM').textContent=m==null?'–':`${fmt(m)} g`;
+function readouts(it,iters,m){$('#roIt').textContent=it==null?'–':`${it}/${iters}`;$('#roM').textContent=massTxt(m);
   const sh=S.rows.filter(x=>!x.ref);$('#roOk').textContent=sh.length?`${sh.filter(x=>x.ok).length}/${sh.length}`:'–';}
 // 최적화 연출 시간: AI 탐색 50 s, 정밀 계산 60 s (주소에 ?optfast=1 이면 1/10 — 시험용, ?optscale=0.3 처럼 배율 지정 가능 — 영상용)
 const OPT_SCALE=new URLSearchParams(location.search).has('optfast')?0.1:(+new URLSearchParams(location.search).get('optscale')||1),OPT_AI_MS=50000*OPT_SCALE,OPT_FEM_MS=60000*OPT_SCALE;
@@ -1035,23 +1036,122 @@ function cmpRender(){
     V3.mount.geometry=el.dataset.w==='a'?C.geoA:C.geoB;V3.mount.material=el.dataset.w==='a'?r.a:r.b;drawInto(el,camC);});
   V3.mount.geometry=geo0;V3.mount.material=mat0;vis.forEach(([o,v])=>o.visible=v);
 }
-// TV 스탠드 · AI 글래스 · 템플릿 거치대: 고르기까지는 같고, 최적 설계는 아직 없음 → 고른 기준을 최적화 입력 묶음으로 저장
-async function saveTargets(run,targets){
-  const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optBar').style.width='0';$('#optPhase').textContent='';optStage(0);readouts(null);S.opt0hist=null;
+// ---------- 치수 최적화 (TV 스탠드 · AI 글래스 · 템플릿 거치대 — 서버 formproof_input/dimopt.py)
+// 초기 설계와 같은 정밀 계산(정역학 · 복셀 FEM · 열 · 진동 전달)을 치수를 바꿔 가며 반복: ① 민감도(치수 하나씩) → ② 개선 단계(선형계획).
+// 매 후보가 정밀 계산 → 프레임 = 그 후보의 형상 · 판정값. 같은 문제는 서버 결과 DB 의 계산 기록을 재생(배지 '계산 기록 재생').
+const massTxt=g=>g==null?'–':g>=1000?`${fmt(g/1000,2)} kg`:`${fmt(g)} g`;
+const DIM_REPLAY_MS=1100*OPT_SCALE;
+function dimPanel(f,fin){
+  let el=$('#dimP');if(!el){el=document.createElement('div');el.id='dimP';el.className='candp';el.style.right='240px';$('#vMain').appendChild(el);}
+  const xs=fin?fin.vars:f.x,first=S.opt&&S.opt.x0||[];
+  const row=(v,i)=>{const a=fin?v.x_first:(first[i]?first[i].value:null),b=fin?v.x:v.value,u=v.unit?' '+v.unit:'';
+    return `<span style="display:inline-block;margin-right:14px">${esc(v.label)} <b>${a!=null&&a!==b?`${a}${u} → `:''}${b}${u}</b></span>`;};
+  el.innerHTML=`<b>${fin?'최적 치수 (정밀 계산 '+fin.evals+'회 중 '+fin.best_eval+'회째)':esc(`${f.it}회 · ${f.phase==='init'?'출발점':f.phase==='sens'?'① 민감도':'② 개선 단계'}`)}</b><div style="margin:4px 0">${xs.map(row).join('')}</div><small>${esc(fin?(fin.pass_?'고른 기준 모두 충족 · 가장 가벼운 후보':'기준을 모두 맞추는 후보를 찾지 못함 — 위반이 가장 작은 후보'):(f.note||''))}</small>`;
+  el.hidden=false;
+}
+function applyDimFrame(f){
+  const O=S.opt;
+  if(f.mesh){const g=b64mesh(f.mesh.pos);V3.mount.geometry.dispose();V3.mount.geometry=g;
+    const bb=new THREE.Box3().setFromObject(V3.mount);if(!V3.optBox||!V3.optBox.containsBox(bb)){V3.optBox=(V3.optBox||bb.clone()).union(bb);V3.box=V3.optBox.clone();V3.mc=V3.box.getCenter(new THREE.Vector3());fitSmall();}}
+  if(O.m0==null){O.m0=f.mass_g;O.x0=f.x;}
+  (f.rows||[]).forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
+  drawMetrics();
+  const nf=S.rows.filter(m=>!m.ok&&!m.ref).length;
+  $('#perfTag').className='tag '+(nf?'amber':'green');$('#perfTag').textContent=f.error?'형상 실패':nf?`미충족 ${nf}개`:'계산 충족';
+  $('#kMass').textContent=massTxt(f.mass_g);
+  if(f.replay)$('#optRp').hidden=false;
+  $('#optPhase').textContent=f.phase==='step'?'② 개선 단계 ·':'① 민감도 ·';
+  $('#optText').textContent=`${f.it}회 정밀 계산 — ${f.note||''}`;
+  $('#optBar').style.width=`${100*f.it/f.iters}%`;
+  optStage(f.phase==='step'?1.5:1);
+  readouts(f.it,f.iters,f.mass_g);
+  O.iters=f.iters;if(f.phase!=='step')O.sensN=f.it;
+  O.hist.push({it:f.it,m:f.mass_g,v:histPoint(f.it),ok:f.feasible,acc:f.accepted});spark();
+  dimPanel(f);
+}
+// 치수 최적화 그래프: x = 정밀 계산 횟수, 선 = 기준마다 달성률(맨 위 = 충족), 흰 선 = 무게
+function sparkDim(c,g,W,H){
+  const O=S.opt||S.optLast||{},h=O.hist||[],N=Math.max(O.iters||12,2),L=8,Rr=8,T=18,B=14,pw=W-L-Rr,ph=H-T-B,rows=optRows();
+  const X=i=>L+(i-1)/(N-1)*pw,Y=r=>T+(1-Math.min(1,Math.max(0,r)))*ph,FS=H>230?12.5:10.5;
+  g.font=FS+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.textBaseline='middle';
+  const xs=X((O.sensN||1)+0.5);
+  g.fillStyle='rgba(77,141,255,.06)';g.fillRect(L,T,xs-L,ph);g.fillStyle='rgba(255,179,107,.06)';g.fillRect(xs,T,L+pw-xs,ph);
+  g.strokeStyle='#1c2740';g.lineWidth=1;for(let k=1;k<4;k++){const y=Math.round(T+ph*k/4)+.5;g.beginPath();g.moveTo(L,y);g.lineTo(L+pw,y);g.stroke();}
+  g.strokeStyle='#33405c';g.strokeRect(L+.5,T+.5,pw,ph);
+  g.textAlign='center';g.fillStyle='#7f8aa3';g.fillText('① 민감도',(L+xs)/2,T+ph+8);g.fillStyle='#ffb36b';g.fillText('② 개선 단계 (매번 정밀 계산)',(xs+L+pw)/2,T+ph+8);
+  g.setLineDash([4,3]);g.strokeStyle='rgba(95,211,166,.9)';g.beginPath();g.moveTo(L,T+.5);g.lineTo(L+pw,T+.5);g.stroke();g.setLineDash([]);
+  g.textAlign='left';g.fillStyle='#5fd3a6';g.font='600 11px "Malgun Gothic","Noto Sans KR",sans-serif';g.fillText('목표 달성',L+2,T-8);
+  rows.forEach((m,k)=>{const col=PAL[k%PAL.length],pts=h.filter(x=>x.v&&x.v[m.key]!=null);if(!pts.length)return;
+    g.beginPath();pts.forEach((x,i)=>{const px=X(x.it),py=Y(x.v[m.key]);i?g.lineTo(px,py):g.moveTo(px,py);});g.strokeStyle=col;g.lineWidth=1.5;g.stroke();
+    pts.forEach(x=>{g.fillStyle=col;g.beginPath();g.arc(X(x.it),Y(x.v[m.key]),2.2,0,7);g.fill();});});
+  const hm=h.filter(x=>x.m!=null);
+  if(hm.length){const ms=hm.map(x=>x.m),lo=Math.min(...ms)*0.98,hi=Math.max(...ms)*1.02,YM=m=>T+ph*(0.08+0.84*(1-(m-lo)/((hi-lo)||1)));
+    g.beginPath();hm.forEach((x,i)=>{const px=X(x.it),py=YM(x.m);i?g.lineTo(px,py):g.moveTo(px,py);});g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=2.2;g.stroke();
+    hm.forEach(x=>{g.fillStyle=x.ok?'#5fd3a6':'#fff';g.beginPath();g.arc(X(x.it),YM(x.m),x.ok?3.4:2.4,0,7);g.fill();});
+    const q=hm[hm.length-1],qx=X(q.it),qy=YM(q.m);g.font='700 '+(FS+1)+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.fillStyle='#fff';g.textAlign='left';
+    g.fillText(`무게 ${massTxt(q.m)}`,Math.min(qx+8,L+pw-120),Math.max(T+10,qy-12));}
+  const lg=$('#optLg');if(lg)lg.innerHTML='<span><i style="background:#fff;height:4px"></i><b>무게</b> (초록 점 = 기준 모두 충족)</span>'+rows.map((m,k)=>`<span><i style="background:${PAL[k%PAL.length]}"></i>${SHORT[m.key]||m.label}</span>`).join('');
+}
+async function finishDim(r){
+  const d=r.dim,O=S.opt;
+  $('#dimP')&&($('#dimP').hidden=true);
+  const fin=Object.assign({},S.rep,d.final);              // 최적 후보의 형상 · 분포 (정밀 계산 결과 그대로)
+  if(S.rep.kind==='product')showProduct(fin);else showMount(fin);
+  (d.rows||[]).forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
+  drawMetrics();
+  $('#optPhase').textContent='';optStage(3);setPhase('최적 설계','정밀 계산');$('#pTitle').textContent='최적 설계 성능';
+  $('#kMass').textContent=massTxt(d.mass);
+  const nf=S.rows.filter(m=>!m.ref&&!m.ok).length;
+  $('#perfTag').className='tag '+(nf?'amber':'green');$('#perfTag').textContent=nf?`미충족 ${nf}개`:'목표 모두 충족';
+  const box=$('#optInfo');box.classList.add(nf?'bad':'ok');
+  const tsum=(d.history||[]).reduce((a,x)=>a+(x.seconds||0),0);
+  $('#optText').textContent=`무게 ${massTxt(d.mass0)} → ${massTxt(d.mass)} · ${nf?'미충족 '+nf+'개':'목표 모두 충족'} · 정밀 계산 ${d.evals}회${d.cached?` (저장된 계산 기록 재생 · 원래 계산 ${Math.round(tsum)} 초)`:` · ${Math.round(tsum)} 초`}`;
+  $('#optBar').style.width='100%';readouts(d.evals,d.evals,d.mass);O.mf=d.mass;O.m0=d.mass0;spark();
+  const F=r.files,set=(f,u)=>{const a=$(`#files a[data-f="${f}"]`);if(a&&u){a.href=u+'?dl=1';a.classList.remove('off');}};
+  set('design_1st.step',F['opt_final.step']);set('design_1st_drawing.pdf',F['opt_final_drawing.pdf']);set('design_1st.stl',F['opt_final.stl']);
+  if(F['opt_final_drawing.png']){$('#imgDraw').src=F['opt_final_drawing.png'];const ad=$('#files a[data-f="design_1st_drawing.pdf"]');if(ad)ad.dataset.png=F['opt_final_drawing.png'];}
+  const a=$('#fOpt');a.hidden=false;a.textContent='최적화 기록 · 입력 묶음';a.href=(F['optimize_input.zip']||F['optimize_result.json'])+'?dl=1';
+  dimPanel(null,d);
+  setStep(3);guide('4 물리 최적화 완료',`무게 ${massTxt(d.mass0)} → ${massTxt(d.mass)} · ${nf?'미충족 '+nf+'개':'목표 모두 충족'} · 치수 ${d.vars.length}개를 정밀 계산 ${d.evals}회로 결정`);
+}
+async function dimOpt(run,targets){
+  S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,dim:true,hist:[],iters:12};hybridSteps(false);updateOpt();updateActs();
+  $('#stp1').textContent='① 민감도';$('#stp2').textContent='③ 최적 설계';$('#stpR').hidden=false;$('#stpR').textContent='② 개선 단계';
+  const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optRp').hidden=true;$('#optText').textContent='준비 중 (정밀 계산 1회: 수 초 ~ 20 초)';$('#optBar').style.width='0';readouts(null);optStage(1);
+  setPhase('치수 최적화 중','정밀 계산');$('#pTitle').textContent='정밀 계산 성능';setStep(3);
+  guide('4 물리 최적화','초기 설계와 같은 정밀 시뮬레이션으로 치수를 바꿔 가며 계산합니다');
+  document.body.classList.add('opting');requestAnimationFrame(()=>spark());
+  V3.optBox=null;$('#vCmp').hidden=true;V3.firstGeo=V3.mount.geometry.clone();
+  if(V3.ghost){V3.scene.remove(V3.ghost);V3.ghost.material.dispose();}
+  V3.ghost=new THREE.Mesh(V3.firstGeo,new THREE.MeshBasicMaterial({color:0xffc04d,transparent:true,opacity:0.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
+  V3.ghost.position.copy(V3.mount.position);V3.ghost.quaternion.copy(V3.mount.quaternion);V3.ghost.scale.copy(V3.mount.scale);V3.ghost.renderOrder=2;V3.scene.add(V3.ghost);
   try{
     const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
     const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);
-    box.classList.add('ok');$('#optBar').style.width='100%';
-    $('#optText').textContent=`최적 설계 준비 중 — ${targets.length}개 항목 요청 파일 저장`;
-    const a=$('#fOpt');a.hidden=false;a.textContent='최적화 요청 파일';a.href=j.files['optimize_input.zip']+'?dl=1';
-  }catch(e){toast(e.message);box.hidden=true;}
+    // 재생: 실시간 계산 프레임은 오는 대로, 저장된 기록(replay)은 1.1 s 간격
+    const play=new Promise(res=>{let last=0;const h=setInterval(()=>{const o=S.opt,now=performance.now();
+      if(o.queue.length){const f=o.queue[0];if(!f.replay||now-last>=DIM_REPLAY_MS){o.queue.shift();applyDimFrame(f);last=now;}}
+      if(!o.queue.length&&o.done&&now-last>=Math.min(DIM_REPLAY_MS,600)){clearInterval(h);res();}},100);});
+    while(!S.opt.done){
+      await new Promise(res=>setTimeout(res,400));
+      const rq=await fetch(`/api/job?id=${encodeURIComponent(j.job)}&since=${S.opt.n}`),q=await rq.json();
+      if(!rq.ok)throw new Error(STALE+(q.error?` (${q.error})`:''));
+      if(q.error)throw new Error(q.error);
+      if(q.frames){S.opt.queue.push(...q.frames);S.opt.n+=q.frames.length;}
+      if(!S.opt.n)$('#optText').textContent=`준비 중 · ${q.stage||''} ${Math.round(q.elapsed||0)} 초`;
+      if(q.done){S.opt.res=q.result;S.opt.done=true;}
+    }
+    await play;
+    await finishDim(S.opt.res);
+  }catch(e){toast(e.message);$('#optInfo').hidden=true;}
+  finally{S.opt=null;updateOpt();updateActs();}
 }
 $('#optimize').onclick=async()=>{
   const rep=S.rep;if(!rep||!S.sel.size||S.opt)return;
   const run=(rep.files['handoff.zip']||'').split('/')[2];
   const targets=[...S.sel].sort((a,b)=>a-b).map(i=>S.rows[i].key).filter(Boolean);
-  if(rep.template.id!=='P01')return saveTargets(run,targets);
-  S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,aiN:null};hybridSteps(false);updateOpt();updateActs();
+  if(rep.template.id!=='P01')return dimOpt(run,targets);
+  S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,aiN:null};$('#stp1').textContent='① AI 탐색';$('#stpR').textContent='② 최적화';$('#dimP')&&($('#dimP').hidden=true);hybridSteps(false);updateOpt();updateActs();
   const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optText').textContent='준비 중';$('#optBar').style.width='0';readouts(null);optStage(1);
   S.opt.hist=[{it:0,v:histPoint(0,true)}];spark();$('#optPhase').textContent='① AI 탐색 ·';setPhase('AI가 찾는 중','AI 예측');$('#pTitle').textContent='AI 예측 성능';setStep(3);
   document.body.classList.add('opting');requestAnimationFrame(()=>spark());
@@ -1108,7 +1208,7 @@ function setCommon(rep, massG){
   $('#kMass').textContent=massG>=1000?`${fmt(massG/1000,2)} kg`:`${fmt(massG)} g`;
   $$('#files a[data-f]').forEach(a=>{const f=rep.files[a.dataset.f];a.classList.toggle('off',!f);if(f)a.href=f+'?dl=1';});
   const ad=$('#files a[data-f="design_1st_drawing.pdf"]');if(ad)ad.dataset.png=rep.files['design_1st_drawing.png']||'';
-  $('#fOpt').hidden=true;$('#optInfo').hidden=true;
+  $('#fOpt').hidden=true;$('#optInfo').hidden=true;$('#dimP')&&($('#dimP').hidden=true);
   if(V3.cmp){cmpToggle(false);V3.cmp=null;}$('#vCmp').hidden=true;document.body.classList.remove('opting');$('#optRp').hidden=true;
 }
 // 가운데 칸 머리: 3D 설계 · 물리 시뮬레이션 옆에 지금 단계

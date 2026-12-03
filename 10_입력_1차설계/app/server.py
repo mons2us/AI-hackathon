@@ -31,7 +31,7 @@ STATIC = os.path.join(APP, "static")
 RUNS = os.path.join(APP, "runs")
 EXAMPLES = os.path.join(ROOT, "examples")
 LOCK = threading.Lock()                                    # one design at a time (matplotlib / OCC are not thread-safe)
-APP_VERSION = "2026-11-17c"                                 # index.html 의 APP_V 와 같아야 함 (화면 · 서버 버전 확인)
+APP_VERSION = "2026-12-03d"                                 # index.html 의 APP_V 와 같아야 함 (화면 · 서버 버전 확인)
 JOBS = {}
 OPT_JOBS = {}                                              # 간이 물리 최적화 job id -> 진행 (반복 · 기록 · 최신 표면)
 WAITING = [0]                                              # 계산 차례를 기다리는 사용자 요청 수 (뒤 DB 채우기보다 먼저)
@@ -231,20 +231,11 @@ class Handler(BaseHTTPRequestHandler):
             pass
         lim = {k: tuple(v) for k, v in (conf.get("limits") or {}).items()}
         if (conf.get("template") or {}).get("id", "P01") != "P01":
-            # TV 스탠드 · AI 글래스 · 템플릿 거치대: 최적 설계는 아직 없음 → 고른 기준만 최적화 입력 묶음으로 저장
+            # TV 스탠드 · AI 글래스 · 템플릿 거치대: 치수 최적화 (formproof_input/dimopt.py) — 초기 설계와 같은 정밀 계산을
+            # 치수를 바꿔 가며 반복 (매 후보가 정밀 계산, 대리 모델 없음). 같은 문제는 결과 DB 의 계산 기록을 재생
             if not sel:
                 return self._send(400, {"error": "최적화할 항목을 하나 이상 고르세요"})
-            with open(os.path.join(out, "optimize_targets.json"), "w", encoding="utf-8") as f:
-                json.dump(dict(run=rid, product=conf.get("product"), template=conf.get("template"), targets=sel,
-                               limits={k: list(lim[k]) for k in sel if k in lim}, created=time.strftime("%Y-%m-%d %H:%M:%S")),
-                          f, ensure_ascii=False, indent=2)
-            with zipfile.ZipFile(os.path.join(out, "handoff.zip")) as zi, \
-                    zipfile.ZipFile(os.path.join(out, "optimize_input.zip"), "w", zipfile.ZIP_DEFLATED) as zo:
-                for it in zi.infolist():
-                    zo.writestr(it, zi.read(it.filename))
-                zo.write(os.path.join(out, "optimize_targets.json"), "optimize_targets.json")
-            return self._send(200, dict(saved=True, files={"optimize_input.zip": f"/runs/{rid}/optimize_input.zip"},
-                                        message="이 제품은 최적 설계 없이 초기 설계까지 — 고른 기준은 최적화 입력 묶음으로 저장했습니다"))
+            return self._dimopt(rid, out, sel, conf)
         sel = [k for k in sel if k in OPT.KEYS]
         if not sel:
             return self._send(400, {"error": "최적화할 항목을 하나 이상 고르세요"})
@@ -280,6 +271,47 @@ class Handler(BaseHTTPRequestHandler):
                                                          "opt_final_drawing.png", "opt_final_drawing.pdf") if os.path.exists(os.path.join(out, f))}
                 J.update(rep=json.loads(json.dumps(dict(gate=g, files=files, fit=res["fit"], seconds=res["seconds"], cached=res["cached"],
                                                         selection=sel), ensure_ascii=False, default=float)), done=True)
+            except Exception as e:                                      # noqa: BLE001
+                traceback.print_exc()
+                J.update(error=f"최적화 실패: {e}", done=True)
+
+        threading.Thread(target=work, daemon=True).start()
+        return self._send(200, {"job": jid})
+
+    def _dimopt(self, rid, out, sel, conf):
+        import zipfile
+        from formproof_input import dimopt, spec_table
+        lim = spec_table.limits([x for x in conf.get("rows") or [] if x.get("edited")])
+        jid = "opt-" + uuid.uuid4().hex[:8]
+        now = time.time()
+        J = JOBS[jid] = dict(stage="대기 (앞 요청 계산 중)", detail="", t0=now, ts=now, history=[], done=False, error=None, rep=None, frames=[])
+        with WAIT_LOCK:
+            WAITING[0] += 1
+
+        def work():
+            try:
+                with LOCK:
+                    with WAIT_LOCK:
+                        WAITING[0] -= 1
+                    J.update(stage="치수 최적화 준비", ts=time.time())
+
+                    def on_frame(fr):
+                        J["frames"].append(fr)
+                        J.update(stage=f"치수 최적화 {fr['it']} / {fr['iters']}", detail=fr.get("note", ""), ts=time.time())
+                    res = dimopt.run(out, sel, on_frame, lim=lim)
+                    with open(os.path.join(out, "optimize_targets.json"), "w", encoding="utf-8") as f:
+                        json.dump(dict(run=rid, product=conf.get("product"), template=conf.get("template"), targets=sel, keys=res["keys"],
+                                       limits=res["limits"], created=time.strftime("%Y-%m-%d %H:%M:%S")), f, ensure_ascii=False, indent=2)
+                    with zipfile.ZipFile(os.path.join(out, "handoff.zip")) as zi, \
+                            zipfile.ZipFile(os.path.join(out, "optimize_input.zip"), "w", zipfile.ZIP_DEFLATED) as zo:
+                        for it in zi.infolist():
+                            zo.writestr(it, zi.read(it.filename))
+                        for f in ("optimize_targets.json", "optimize_result.json", "opt_final.stl", "opt_final.step", "opt_final_drawing.pdf"):
+                            if os.path.exists(os.path.join(out, f)):
+                                zo.write(os.path.join(out, f), f)
+                files = {f: f"/runs/{rid}/{f}" for f in ("opt_final.stl", "opt_final.step", "optimize_result.json", "optimize_input.zip",
+                                                         "opt_final_drawing.png", "opt_final_drawing.pdf") if os.path.exists(os.path.join(out, f))}
+                J.update(rep=json.loads(json.dumps(dict(dim=res, files=files, selection=sel), ensure_ascii=False, default=float)), done=True)
             except Exception as e:                                      # noqa: BLE001
                 traceback.print_exc()
                 J.update(error=f"최적화 실패: {e}", done=True)

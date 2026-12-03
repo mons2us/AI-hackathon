@@ -108,6 +108,17 @@ def final_ok():
     return ok, f"최종 형상 판정 {'5/5 충족' if g['pass_'] else '미충족'} · {m} g (영상 {EXPECT_MASS} g)"
 
 
+def dimopt_ok():
+    """TV · 글래스 · 템플릿 거치대 치수 최적화 (dimopt). 글래스는 정밀 계산 1회 약 20 초 × 12회 → 기본 예시 기록을 미리 저장."""
+    from formproof_input import dimopt as D
+    if D.default_glasses_cached():
+        return True, "AI 글래스 계산 기록 있음 (모든 항목 선택 시 재생) · TV · 거치대는 실시간 계산 (약 30–60 초)"
+    print("    AI 글래스 치수 최적화 기록이 없어 지금 한 번 계산합니다 (약 4–5분, 다음부터는 바로)...", flush=True)
+    r = D.fill(log=lambda s: print("    " + s, flush=True))
+    ok = D.default_glasses_cached() and r["pass_"]
+    return ok, f"AI 글래스 {r['mass0']} → {r['mass']} g · {'기준 모두 충족' if r['pass_'] else '미충족 ' + ', '.join(r['unmet'])}"
+
+
 def port_ok():
     s = socket.socket()
     try:
@@ -129,11 +140,14 @@ def main():
     if all(results):
         check("초기 설계 (영상과 같은 미충족 4개)", first_ok)
         check("최종 형상 (영상과 같은 결과)", final_ok)
+    if all(results) and "--no-dimopt" not in sys.argv:
+        check("치수 최적화 (TV · 글래스 · 템플릿 거치대)", dimopt_ok)
     if "--no-port" not in sys.argv:
         check("포트", port_ok)
     if all(results):
         print("\n데모 준비 완료 — 순서: 키보드 1 → [설계 사양] → [확정] → [초기 설계 만들기] → "
-              "떨림 주파수 · 폰 온도 상승 · 화면 누를 때 휨 · 흔들림 (충격 X) → [물리 기반 최적화 실행] → [도면]", flush=True)
+              "떨림 주파수 · 폰 온도 상승 · 화면 누를 때 휨 · 흔들림 (충격 X) → [물리 기반 최적화 실행] → [도면]\n"
+              "  다른 예시 (2 TV 스탠드 · 3 AI 글래스 · 사진 · 문서 · CAD): 초기 설계 → 성능 항목 모두 고르기 → [물리 기반 최적화 실행]", flush=True)
         return 0
     print("\n준비 안 됨 — 위 '실패' 항목을 고친 뒤 다시 실행하세요.", flush=True)
     return 1

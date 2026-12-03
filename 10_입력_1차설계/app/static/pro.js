@@ -89,7 +89,8 @@ $('#optimize').onclick=async()=>{
   if(!S.rep||!S.sel||!S.sel.size||S.opt)return;
   S._done=false;S._refNote=null;S._aiLogged=false;$('#resBar').hidden=true;
   plog(`물리 최적화 시작 · 고른 기준 <b>${S.sel.size}개</b>`);busy(true);
-  ban('<span class="big">준비 중</span><span class="t">형상 AI × 물리 AI</span>');
+  const dim=S.rep.template&&S.rep.template.id!=='P01';
+  ban(`<span class="big">준비 중</span><span class="t">${dim?'치수 최적화 · 후보마다 정밀 시뮬레이션':'형상 AI × 물리 AI'}</span>`);
   await _opt();busy(false);
 };
 function ban(h){const b=$('#optBan');b.innerHTML=h;b.hidden=false;}
@@ -129,6 +130,28 @@ window.finishOpt=async function(r){
   rb.innerHTML=`<span class="big">${ok} / ${n}</span><span class="t">${ok===n?'목표 모두 충족':'미충족 '+(n-ok)+'개'} · 무게 <s>${fmt(m0)}</s> → <em>${fmt(m1)} g${d!=null?` (${d<0?'−':'+'}${Math.abs(d).toFixed(1)} %)`:''}</em></span><span class="tg">정밀 시뮬레이션 검증</span>`;
   rb.hidden=false;$('#optBan').hidden=true;busy(false);
   if(V3.cmp&&!V3.cmp.on)cmpToggle(true);
+  stage('done');
+};
+// 치수 최적화 (TV 스탠드 · AI 글래스 · 템플릿 거치대): 후보마다 정밀 계산 — 같은 배너 · 기록 · 결과 막대
+const _applyDim=window.applyDimFrame;
+window.applyDimFrame=function(f){
+  const r=_applyDim(f);
+  const rows=S.rows.filter(m=>m.key&&!m.ref),ok=rows.filter(m=>m.ok).length,O=S.opt||{};
+  const ph=f.phase==='init'?'출발점 (초기 설계)':f.phase==='sens'?'① 민감도 · 치수 하나씩 바꿔 정밀 계산':'② 개선 단계 · 선형계획 → 정밀 계산';
+  ban(`<span class="big">${f.it} / ${f.iters}</span><span class="t">치수 최적화 · ${ph}${f.replay?'<em>(계산 기록 재생)</em>':''}<small>정밀 계산 기준 ${rows.length}개 중 <b>${ok}개 충족</b> · 무게 ${massTxt(O.m0)} → <b>${massTxt(f.mass_g)}</b></small><small class="gl"><i></i>노란 반투명 = 처음 형상</small></span>`);
+  plog(`정밀 계산 <b>${f.it}회</b> · ${esc(f.note||'')}${f.replay?' <em>(계산 기록 재생)</em>':''}`,true);
+  return r;
+};
+const _finDim=window.finishDim;
+window.finishDim=async function(r){
+  const d=r.dim;S._done=true;
+  await _finDim(r);
+  const rows=(S.rows||[]).filter(m=>!m.ref),ok=rows.filter(m=>m.ok).length,n=rows.length;
+  plog(`최적 설계 · 정밀 계산 ${d.evals}회 중 ${d.best_eval}회째 후보 · <b>${ok}/${n}</b> 충족 · ${massTxt(d.mass)}${d.cached?' <em>(계산 기록 재생)</em>':''}`);
+  const m0=d.mass0,m1=d.mass,pc=m0?((m1-m0)/m0*100):null,rb=$('#resBar');
+  rb.className='resbar'+(ok===n?'':' bad');
+  rb.innerHTML=`<span class="big">${ok} / ${n}</span><span class="t">${ok===n?'목표 모두 충족':'미충족 '+(n-ok)+'개'} · 무게 <s>${massTxt(m0)}</s> → <em>${massTxt(m1)}${pc!=null?` (${pc<0?'−':'+'}${Math.abs(pc).toFixed(1)} %)`:''}</em></span><span class="tg">후보마다 정밀 시뮬레이션</span>`;
+  rb.hidden=false;$('#optBan').hidden=true;busy(false);
   stage('done');
 };
 const _vd=$('#vDraw').onclick;$('#vDraw').onclick=()=>{_vd();B.classList.toggle('drawing',!!V3.drawing);};

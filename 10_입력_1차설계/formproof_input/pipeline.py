@@ -263,7 +263,8 @@ def _design(text="", sketch=None, image=None, template=None, out="out", with_mes
     dens = P.initial_density()
     # 같은 명세(템플릿 + 문장 파라미터)면 성능 계산 · CAD · 도면이 같다 -> 템플릿 결과 DB
     spec_core = dict(spec, template=dict(spec["template"], chosen_by=None))
-    mkey = memo.key("bike", spec_core, bool(with_mesh))
+    from . import stage as _stage
+    mkey = memo.key("bike", spec_core, bool(with_mesh), *(["최적 설계"] if _stage.OPTIMIZED else []))   # 최적화 후보 도면 제목이 달라 따로 저장
     before = os.listdir(out)
     H = memo.get(mkey, out)
     if H is None:
