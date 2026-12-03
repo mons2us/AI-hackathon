@@ -9,7 +9,7 @@ t0 = time.time(); log = lambda s: print(f'[{time.time()-t0:6.1f}s] {s}', flush=T
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1600, 'height': 950})
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.goto('http://localhost:8765/?ui=pro&video'); pg.wait_for_timeout(3000)
+    pg.goto('http://localhost:8765/?ui=pro&video&tab=demo'); pg.wait_for_timeout(3000)
     pg.keyboard.press('1'); log('1 입력'); pg.wait_for_timeout(16000)
     pg.click('#bSpec'); pg.wait_for_timeout(1500); pg.click('#bConfirm'); pg.wait_for_timeout(800)
     pg.click('#go'); log('초기 설계'); pg.wait_for_selector('button.metric', timeout=120000); pg.wait_for_timeout(4000)

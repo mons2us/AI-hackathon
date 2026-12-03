@@ -41,6 +41,7 @@ FILL = dict(active=False, i=0, n=0, name="")               # 템플릿 결과 DB
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("model/step", ".step")
 mimetypes.add_type("model/stl", ".stl")
+mimetypes.add_type("video/mp4", ".mp4")                     # 윈도우 레지스트리에 없을 수 있음 (영상 탭)
 
 
 def _safe_join(base, rel):
@@ -95,6 +96,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
         extra = {"Content-Disposition": f"attachment; filename*=UTF-8''{os.path.basename(path)}"} if download else None
+        rng = self.headers.get("Range") or ""
+        if ctype.startswith("video/") and rng.startswith("bytes="):     # 영상 탭: 구간 요청(되감기 · 건너뛰기)
+            size = os.path.getsize(path)
+            a, _, b = rng[6:].split(",")[0].partition("-")
+            a = int(a) if a else max(size - int(b or 0), 0)
+            b = min(int(b), size - 1) if (b and rng[6:].split(",")[0][0] != "-") else size - 1
+            if a >= size:
+                return self._send(416, b"", ctype, {"Content-Range": f"bytes */{size}"})
+            with open(path, "rb") as f:
+                f.seek(a)
+                body = f.read(b - a + 1)
+            return self._send(206, body, ctype, {"Content-Range": f"bytes {a}-{b}/{size}", "Accept-Ranges": "bytes"})
+        if ctype.startswith("video/"):
+            extra = dict(extra or {}, **{"Accept-Ranges": "bytes"})
         with open(path, "rb") as f:
             self._send(200, f.read(), ctype, extra)
 

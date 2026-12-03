@@ -153,3 +153,43 @@ if(window.V3&&V3.bike){
 window.NAV_BG=0x1b2433;window.NAV_INK='#cbd5e1';
 stage('input');guide('1 입력','만들 제품과 조건을 문장, 스케치, 사진, 문서, CAD 파일로 넣습니다');
 })();
+
+// ---------- 맨 위 가운데 탭: [영상] 결선 데모 영상 v35 · [실시간 데모] 지금 화면 (2026-12-03)
+// 처음엔 영상 탭(재생은 직접 누름). 주소에 &tab=demo 이면 실시간 데모로 바로 (리허설 · 녹화 도구용). 영상: 음성판 / 자막판 전환.
+(function(){
+  const QS=new URLSearchParams(location.search),hd=document.querySelector('header.top');if(!hd)return;
+  const VIDS={voice:{src:'/static/video/v35_voice.mp4'},sub:{src:'/static/video/v35_sub.mp4'}};
+  const st=document.createElement('style');st.textContent=`
+.mtabs~.hbtn{margin-left:0!important}
+.mtabs{margin:0 auto;flex:none;display:flex;gap:4px;padding:4px;background:rgba(255,255,255,.06);border:1px solid var(--line,#2a3446);border-radius:12px;z-index:5}
+.mtabs button{font:inherit;font-size:15px;font-weight:700;color:var(--ink2,#9aa4b5);background:none;border:0;border-radius:9px;padding:7px 22px;cursor:pointer}
+.mtabs button.on{background:#2f6bff;color:#fff}
+#vidView{position:fixed;left:0;right:0;bottom:0;z-index:8000;background:var(--bg,#0b1220);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px}
+#vidView[hidden]{display:none}
+#vidView video{max-width:calc(100vw - 48px);max-height:calc(100% - 64px);aspect-ratio:16/9;background:#000;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#vidView .vv{display:flex;gap:6px;align-items:center;color:var(--ink2,#9aa4b5);font-size:14px}
+#vidView .vv button{font:inherit;font-size:14px;font-weight:700;color:var(--ink2,#9aa4b5);background:rgba(255,255,255,.06);border:1px solid var(--line,#2a3446);border-radius:8px;padding:6px 16px;cursor:pointer}
+#vidView .vv button.on{background:#2f6bff;border-color:#2f6bff;color:#fff}`;
+  document.head.appendChild(st);
+  const tabs=document.createElement('div');tabs.className='mtabs';tabs.innerHTML='<button data-t="video">영상</button><button data-t="demo">실시간 데모</button>';
+  {const sp=hd.querySelector('#steps');sp&&sp.nextSibling?hd.insertBefore(tabs,sp.nextSibling):hd.appendChild(tabs);}   // 단계 표시와 오른쪽 사이 빈 곳 가운데 (겹치지 않게)
+  const vv=document.createElement('div');vv.id='vidView';
+  vv.innerHTML='<video id="demoVid" controls preload="metadata" playsinline></video><div class="vv">결선 데모 영상 v35 · 72초 &nbsp;<button data-v="voice">음성</button><button data-v="sub">자막</button></div>';
+  document.body.appendChild(vv);const vid=vv.querySelector('video');let cur=null;
+  const pos=()=>{const r=hd.getBoundingClientRect();vv.style.top=Math.round(r.bottom)+'px';};
+  const setVer=k=>{if(cur===k)return;const t=vid.currentTime||0,play=!vid.paused;cur=k;vid.src=VIDS[k].src;
+    vid.addEventListener('loadedmetadata',()=>{if(t)vid.currentTime=Math.min(t,vid.duration||t);if(play)vid.play().catch(()=>{});},{once:true});
+    vv.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===k));};
+  const show=t=>{const v=t==='video';vv.hidden=!v;if(!v)vid.pause();else pos();
+    tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+    if(!v)window.dispatchEvent(new Event('resize'));};
+  tabs.onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t);};
+  vv.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>setVer(b.dataset.v));
+  // 영상 탭에서는 데모 단축키(1 · 2 · 3)가 뒤에서 데모를 시작하지 않게 막고, 스페이스 = 재생/일시정지
+  window.addEventListener('keydown',e=>{if(vv.hidden)return;
+    if(/^[123]$/.test(e.key)){e.stopImmediatePropagation();e.preventDefault();}
+    else if(e.key===' '&&document.activeElement!==vid){e.preventDefault();vid.paused?vid.play():vid.pause();}},true);
+  window.addEventListener('resize',pos);
+  setVer('voice');show(QS.get('tab')==='demo'?'demo':'video');
+  window.FP_TAB=show;
+})();
