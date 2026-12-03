@@ -112,11 +112,25 @@ def dimopt_ok():
     """TV · 글래스 · 템플릿 거치대 치수 최적화 (dimopt). 글래스는 정밀 계산 1회 약 20 초 × 12회 → 기본 예시 기록을 미리 저장."""
     from formproof_input import dimopt as D
     if D.default_glasses_cached():
-        return True, "AI 글래스 계산 기록 있음 (모든 항목 선택 시 재생) · TV · 거치대는 실시간 계산 (약 30–60 초)"
+        return True, "AI 글래스 계산 기록 있음 (모든 항목 선택 시 재생) · TV 는 실시간 계산 (약 30–50 초)"
     print("    AI 글래스 치수 최적화 기록이 없어 지금 한 번 계산합니다 (약 4–5분, 다음부터는 바로)...", flush=True)
     r = D.fill(log=lambda s: print("    " + s, flush=True))
     ok = D.default_glasses_cached() and r["pass_"]
     return ok, f"AI 글래스 {r['mass0']} → {r['mass']} g · {'기준 모두 충족' if r['pass_'] else '미충족 ' + ', '.join(r['unmet'])}"
+
+
+def tplai_ok():
+    """DXF · STEP · STL 예시 (자전거 거치대 템플릿): 형상 AI × 물리 AI 학습 모델 (models/tplai/*.pt)."""
+    import glob
+    from formproof_input import tplai
+    fs = sorted(glob.glob(os.path.join(tplai.MODELS, "*.pt")))
+    if not fs:
+        return False, "models/tplai/*.pt 없음 → 템플릿 거치대는 치수 최적화로 대신 돎"
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        return False, "PyTorch 없음 → 템플릿 거치대는 치수 최적화로 대신 돎"
+    return True, "학습 모델 " + ", ".join(os.path.basename(f)[:-3] for f in fs)
 
 
 def port_ok():
@@ -141,7 +155,8 @@ def main():
         check("초기 설계 (영상과 같은 미충족 4개)", first_ok)
         check("최종 형상 (영상과 같은 결과)", final_ok)
     if all(results) and "--no-dimopt" not in sys.argv:
-        check("치수 최적화 (TV · 글래스 · 템플릿 거치대)", dimopt_ok)
+        check("치수 최적화 (TV · 글래스)", dimopt_ok)
+        check("템플릿 거치대 형상 AI × 물리 AI (DXF · STEP · STL)", tplai_ok)
     if "--no-port" not in sys.argv:
         check("포트", port_ok)
     if all(results):

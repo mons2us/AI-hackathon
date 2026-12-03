@@ -855,8 +855,9 @@ function applyFrame(f){
   const nf=S.rows.filter(m=>!m.ok&&!m.ref).length;
   $('#perfTag').className='tag '+(nf?'amber':'green');$('#perfTag').textContent=nf?`미충족 ${nf}개`:'예측 충족';
   $('#kMass').textContent=`${fmt(f.mass_g)} g`;
-  if(f.stage==='ai'){$('#optRp').hidden=false;if(S.opt)S.opt.aiMax=f.it;}   // 미리 계산한 하이브리드 경로를 재생하는 중
-  $('#optText').textContent=f.stage==='ai'?'AI가 형태를 바꿔 가며 성능 예측 (계산 기록 재생)':'형태를 바꿔 가며 계산 중';
+  if(S.opt)S.opt.aiMax=f.it;
+  if(f.stage==='ai'){$('#optRp').hidden=false;if(S.opt)S.opt.replay=true;}   // 미리 계산한 경로 · 저장된 계산 기록을 재생하는 중
+  $('#optText').textContent='AI가 형태를 바꿔 가며 성능 예측'+(f.stage==='ai'?' (계산 기록 재생)':'');
   $('#optBar').style.width=`${100*f.it/f.iters}%`;
   readouts(f.it,f.iters,f.mass_g);
   if(S.opt&&S.opt.hist){S.opt.iters=f.iters;S.opt.hist.push({it:f.it,m:f.mass_g,p:f.pen,v:histPoint(f.it)});spark();}
@@ -970,7 +971,9 @@ function optSideView(){
   if($('#vBike').classList.contains('on'))$('#vBike').click();
   if($('#vPhone').classList.contains('on'))$('#vPhone').click();
   if(V3.handlebar)V3.handlebar.visible=false;
-  V3.cam.fov=13;V3.cam.position.set(38,55+1150,40);V3.ctl.target.set(38,55,40);V3.cam.updateProjectionMatrix();V3.ctl.update();
+  let c=new THREE.Vector3(38,55,40),d=1150;                       // P01: 녹화 SIDE 와 같은 시점
+  if(!(S.rep&&S.rep.template&&S.rep.template.id==='P01')){const b=new THREE.Box3().setFromObject(V3.mount);c=b.getCenter(new THREE.Vector3());d=Math.max(300,b.getSize(new THREE.Vector3()).length()*5);}
+  V3.cam.fov=13;V3.cam.position.set(c.x,c.y+d,c.z);V3.ctl.target.copy(c);V3.cam.updateProjectionMatrix();V3.ctl.update();
 }
 async function finishOpt(r){
   const g=r.gate,O=S.opt,rows=optRows(),n=rows.length;
@@ -980,7 +983,7 @@ async function finishOpt(r){
   const hy=(g&&g.hybrid)||r.hybrid||null;O.hy=hy;
   // 하이브리드 경로: 최종 형상 정밀 계산 결과는 미리 계산해 둔 것 → 기다리는 연출 없이 짧게 보여 줌
   const D=hy?Math.max(1500,OPT_FEM_MS*0.05):OPT_FEM_MS,t0=performance.now();
-  while(performance.now()-t0<D){O.gauge=(performance.now()-t0)/D;$('#optText').textContent=hy?'최종 형상 정밀 시뮬레이션 결과 (미리 계산해 둔 결과)':`정밀 계산 중 · ${Math.round(O.gauge*100)} % · 남은 시간 ${Math.ceil((D-(performance.now()-t0))/1000)} 초`;
+  while(performance.now()-t0<D){O.gauge=(performance.now()-t0)/D;$('#optText').textContent=hy?(hy.tpl?'최종 형상 정밀 시뮬레이션 결과'+(hy.replay?' (저장된 계산 기록 재생)':''):'최종 형상 정밀 시뮬레이션 결과 (미리 계산해 둔 결과)'):`정밀 계산 중 · ${Math.round(O.gauge*100)} % · 남은 시간 ${Math.ceil((D-(performance.now()-t0))/1000)} 초`;
     $('#optBar').style.width=`${O.gauge*100}%`;spark();await sleep(100);}
   O.gauge=1;O.after={};
   g.rows.forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
@@ -1114,7 +1117,7 @@ async function finishDim(r){
   dimPanel(null,d);
   setStep(3);guide('4 물리 최적화 완료',`무게 ${massTxt(d.mass0)} → ${massTxt(d.mass)} · ${nf?'미충족 '+nf+'개':'목표 모두 충족'} · 치수 ${d.vars.length}개를 정밀 계산 ${d.evals}회로 결정`);
 }
-async function dimOpt(run,targets){
+async function dimOpt(run,targets,jPre){
   S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,dim:true,hist:[],iters:12};hybridSteps(false);updateOpt();updateActs();
   $('#stp1').textContent='① 민감도';$('#stp2').textContent='③ 최적 설계';$('#stpR').hidden=false;$('#stpR').textContent='② 개선 단계';
   const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optRp').hidden=true;$('#optText').textContent='준비 중 (정밀 계산 1회: 수 초 ~ 20 초)';$('#optBar').style.width='0';readouts(null);optStage(1);
@@ -1126,8 +1129,7 @@ async function dimOpt(run,targets){
   V3.ghost=new THREE.Mesh(V3.firstGeo,new THREE.MeshBasicMaterial({color:0xffc04d,transparent:true,opacity:0.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
   V3.ghost.position.copy(V3.mount.position);V3.ghost.quaternion.copy(V3.mount.quaternion);V3.ghost.scale.copy(V3.mount.scale);V3.ghost.renderOrder=2;V3.scene.add(V3.ghost);
   try{
-    const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
-    const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);
+    const j=jPre;
     // 재생: 실시간 계산 프레임은 오는 대로, 저장된 기록(replay)은 1.1 s 간격
     const play=new Promise(res=>{let last=0;const h=setInterval(()=>{const o=S.opt,now=performance.now();
       if(o.queue.length){const f=o.queue[0];if(!f.replay||now-last>=DIM_REPLAY_MS){o.queue.shift();applyDimFrame(f);last=now;}}
@@ -1150,7 +1152,13 @@ $('#optimize').onclick=async()=>{
   const rep=S.rep;if(!rep||!S.sel.size||S.opt)return;
   const run=(rep.files['handoff.zip']||'').split('/')[2];
   const targets=[...S.sel].sort((a,b)=>a-b).map(i=>S.rows[i].key).filter(Boolean);
-  if(rep.template.id!=='P01')return dimOpt(run,targets);
+  // P01 이 아닌 예시: 서버가 방법을 정함 — 학습한 형상 AI × 물리 AI 가 있는 템플릿 거치대는 mode 'ai' (아래 P01 과 같은 재생), 없으면 치수 최적화
+  let jPre=null;
+  if(rep.template.id!=='P01'){
+    try{const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
+      jPre=await r.json();if(!r.ok)throw new Error(jPre.error||r.statusText);}catch(e){toast(e.message);return;}
+    if(jPre.mode!=='ai')return dimOpt(run,targets,jPre);
+  }
   S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,aiN:null};$('#stp1').textContent='① AI 탐색';$('#stpR').textContent='② 최적화';$('#dimP')&&($('#dimP').hidden=true);hybridSteps(false);updateOpt();updateActs();
   const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optText').textContent='준비 중';$('#optBar').style.width='0';readouts(null);optStage(1);
   S.opt.hist=[{it:0,v:histPoint(0,true)}];spark();$('#optPhase').textContent='① AI 탐색 ·';setPhase('AI가 찾는 중','AI 예측');$('#pTitle').textContent='AI 예측 성능';setStep(3);
@@ -1161,15 +1169,17 @@ $('#optimize').onclick=async()=>{
   V3.ghost=new THREE.Mesh(V3.firstGeo,new THREE.MeshBasicMaterial({color:0xffc04d,transparent:true,opacity:0.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
   V3.ghost.position.copy(V3.mount.position);V3.ghost.quaternion.copy(V3.mount.quaternion);V3.ghost.scale.copy(V3.mount.scale);V3.ghost.renderOrder=2;V3.scene.add(V3.ghost);
   // 물리 AI 는 흔들림 분포를 예측하지 않음 → 탐색 · 정밀 최적화 동안 흔들림 창은 회색 (마지막 검증에서 정밀 계산 분포로 채움)
-  V3.small.forEach((s,i)=>{if(s.key!=='shake')return;if(s.mat&&s.mat!==V3.grayMat){s.mat.userData.tex.dispose();s.mat.dispose();}
+  // 템플릿 거치대(jPre): 물리 AI 가 분포를 예측하지 않음 → 분포 창 모두 회색 (최종 검증에서 정밀 계산 분포로 채움)
+  V3.small.forEach((s,i)=>{if(s.key!=='shake'&&!(jPre&&s.key))return;if(s.mat&&s.mat!==V3.grayMat){s.mat.userData.tex.dispose();s.mat.dispose();}
     s.mat=V3.grayMat||(V3.grayMat=new THREE.MeshStandardMaterial({color:0xc3c8cf,roughness:0.6,metalness:0}));
-    const el=$(SMALL[i]),lb=el.querySelector('.lab'),b=el.querySelector('.leg b');if(lb)lb.textContent='흔들림 · 검증 때 계산';if(b)b.textContent='–';});
+    const el=$(SMALL[i]),lb=el.querySelector('.lab'),b=el.querySelector('.leg b');if(lb)lb.textContent=(jPre?(FIELD[s.key]||s.key):'흔들림')+' · 검증 때 계산';if(b)b.textContent='–';});
   if(V3.kind!=='close')view('close');
   V3.optUser=false;if(!V3.optUserHook){V3.optUserHook=1;V3.ctl.addEventListener('start',()=>{if(S.opt)V3.optUser=true;});}
   optSideView();
   try{
-    const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
-    const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);
+    let j=jPre;
+    if(!j){const r=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run,targets})});
+      j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);}
     // 재생: AI 탐색 전체를 OPT_AI_MS(50 s)에 걸쳐 보여 줌 — 반복 it 의 장면은 (it/전체) × 50 s 에 나옴.
     // 장면 사이(10회 간격)에는 단계 숫자 · 막대만 시간에 맞춰 이어서 올라감.
     const play=new Promise(res=>{let t0=null,last=null;const h=setInterval(()=>{const o=S.opt,now=performance.now();

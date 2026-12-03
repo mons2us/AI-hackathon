@@ -89,8 +89,7 @@ $('#optimize').onclick=async()=>{
   if(!S.rep||!S.sel||!S.sel.size||S.opt)return;
   S._done=false;S._refNote=null;S._aiLogged=false;$('#resBar').hidden=true;
   plog(`물리 최적화 시작 · 고른 기준 <b>${S.sel.size}개</b>`);busy(true);
-  const dim=S.rep.template&&S.rep.template.id!=='P01';
-  ban(`<span class="big">준비 중</span><span class="t">${dim?'치수 최적화 · 후보마다 정밀 시뮬레이션':'형상 AI × 물리 AI'}</span>`);
+  ban('<span class="big">준비 중</span><span class="t">물리 기반 최적화</span>');
   await _opt();busy(false);
 };
 function ban(h){const b=$('#optBan');b.innerHTML=h;b.hidden=false;}
@@ -109,10 +108,11 @@ window.applyFrame=function(f){
 const _applyRefine=window.applyRefine;
 window.applyRefine=function(f){
   const O=S.opt;
-  if(O&&!S._aiLogged){S._aiLogged=true;plog(`AI 탐색 <b>${O.aiMax||'–'}회</b> 완료 <em>(계산 기록 재생)</em>`);}
+  const rp=!!(O&&O.replay);
+  if(O&&!S._aiLogged){S._aiLogged=true;plog(`AI 탐색 <b>${O.aiMax||'–'}회</b> 완료${rp?' <em>(계산 기록 재생)</em>':''}`);}
   const r=_applyRefine(f);
   if(f.note&&f.note!==S._refNote){S._refNote=f.note;plog(esc(f.note));}
-  ban(`<span class="big">${f.stage==='pick'?'후보':'정밀'}</span><span class="t">${f.stage==='pick'?'AI 후보 정밀 계산 → 선택':'정밀 최적화 중'}<em>(계산 기록 재생)</em><small>${esc(f.note||'')}${f.mass_g==null?'':' · 무게 '+fmt(f.mass_g)+' g'}</small></span>`);
+  ban(`<span class="big">${f.stage==='pick'?'후보':'정밀'}</span><span class="t">${f.stage==='pick'?'AI 후보 정밀 계산 → 선택':'정밀 최적화 중'}${rp?'<em>(계산 기록 재생)</em>':''}<small>${esc(f.note||'')}${f.mass_g==null?'':' · 무게 '+fmt(f.mass_g)+' g'}</small></span>`);
   // 흔들림 창: 물리 AI 가 예측하지 않음 → 이 단계에서는 숨김 (검증에서 정밀 계산 분포로 채움)
   return r;
 };
