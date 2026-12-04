@@ -71,6 +71,11 @@ canvas#curve{width:100%;height:170px;display:block;background:#111821;border-rad
 .log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #zoom{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;place-items:center;z-index:9}
 #zoom img{max-width:92vw;max-height:92vh;background:#fff;border-radius:8px;padding:8px}
+.pl{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;font-size:12.5px}
+.pl label{display:flex;align-items:center;gap:6px;cursor:pointer;padding:2px 4px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl label:hover{background:var(--soft)}.pl label.solo{background:rgba(59,130,246,.25)}
+.pl input{accent-color:var(--blue);margin:0}.pl .sw{width:10px;height:10px;border-radius:2px;flex:none}
+#tip{position:absolute;pointer-events:none;background:rgba(14,19,27,.92);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12.5px;display:none;z-index:3}
 .sbar{height:28px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#1c2533;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px}
 .dot.run{background:var(--blue);animation:bl 1s ease-in-out infinite alternate}@keyframes bl{to{opacity:.3}}
@@ -103,15 +108,20 @@ canvas#curve{width:100%;height:170px;display:block;background:#111821;border-rad
       <div class="sub">위치는 FIG. 3. 무게 · 발열은 특허에 없어 가정</div>
       <table id="ptab"><tr><th>부품</th><th>자리</th><th>g</th><th>W</th></tr></table>
     </div>
+    <div class="card" id="cParts"><h2><i>3D</i>부품별 보기</h2>
+      <div class="sub">체크 = 보이기 · 이름 누르기 = 그 부품만 · 3D 에서 부품을 누르면 이름 표시</div>
+      <div class="pl" id="plist"></div>
+      <div style="display:flex;gap:6px;margin-top:8px"><button id="pAll" style="flex:1">모두 보이기</button><button id="pExp" style="flex:1">분해도 켜기</button></div>
+    </div>
   </div>
   <div class="view" id="view">
-    <div id="gl"></div>
+    <div id="gl"></div><div id="tip"></div>
     <div class="ov"><div><div class="st" id="vst">특허 구조 (입력)</div><div class="nt" id="vnt">왼쪽 다리 = 프로세서 · 배터리 60 · 방열판 310 / 오른쪽 다리 = 프로젝터 70</div></div><span class="tag a" id="vtag" style="display:none">저장된 계산 재생</span></div>
     <canvas class="cbar" id="cbar" width="16" height="210"></canvas>
     <div class="cbl" style="top:50px" id="cbHi">46 °C</div><div class="cbl" style="top:252px" id="cbLo">25 °C</div>
     <div class="tg" id="tg">
       <button data-k="head" class="on">머리</button><button data-k="xray" class="on">속 보기</button><button data-k="temp" class="on">온도</button><button data-k="cu" class="on">구리 시트</button>
-      <button data-k="cmp">특허 ↔ 최적 비교</button><button data-v="L">왼쪽</button><button data-v="T">위</button><button data-v="F">앞</button>
+      <button data-k="exp">분해도</button><button data-k="cmp">특허 ↔ 최적 비교</button><button data-v="L">왼쪽</button><button data-v="T">위</button><button data-v="F">앞</button>
     </div>
     <div class="sl"><input type="range" id="slider" min="0" max="0" value="0" disabled><span id="sltxt">—</span></div>
   </div>
@@ -171,12 +181,26 @@ const VIEWS={L:[[-390,-50,150],[-30,78,-8]],T:[[-40,85,470],[0,85,0]],F:[[-110,-
 function setView(k){const v=VIEWS[k];cam.position.set(...v[0]);ctl.target.set(...v[1]);ctl.update();}
 function geo(m){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(f32(m.v),3));g.setIndex(new THREE.BufferAttribute(u32(m.f),1));g.computeVertexNormals();return g;}
 let A=null,head,frame,lens,frameCol,frameVi,cuMesh,cuPos,moving={},parts=[];
-const tog={head:true,xray:true,temp:true,cu:true,cmp:false};
+const tog={head:true,xray:true,temp:true,cu:true,cmp:false,exp:false};
+// 부품별 보기 · 분해도: 층별로 위(z)로 띄움 — 겉 껍데기 · 앞 테 부속 맨 위, 구리 시트, 기판 · 프로세서, 아래 배터리 · 프로젝터
+const OBJ={};let expT=0,expGoal=0,solo=null;
+const LAYER={frame:46,lens:46,camera:46,wg80:46,wg82:46,hinge40:46,hinge42:46,touch72:58,cu:24,board:0,cpu:7,cell60:-22,proj:-22,board64:0,cell50:-22,cell56:-22,vib52:-10,vib58:-10};
+function reg(key,ko,color,mesh){if(!OBJ[key]){OBJ[key]={key,ko,color,on:true,meshes:[]};addPl(OBJ[key]);}const o=OBJ[key];
+  if(mesh){o.meshes=o.meshes.filter(m=>m.parent);o.meshes.push(mesh);mesh.userData.key=key;placeObj(o);}return o;}
+function addPl(o){const l=document.createElement('label');l.innerHTML=`<input type="checkbox" checked><span class="sw" style="background:${o.color}"></span><span></span>`;
+  l.lastChild.textContent=o.ko;o.el=l;l.querySelector('input').onchange=e=>{o.on=e.target.checked;solo=null;refreshVis();};
+  l.lastChild.onclick=e=>{e.preventDefault();solo=solo===o.key?null:o.key;refreshVis();};$('plist').appendChild(l);}
+function vis(o){return solo?o.key===solo:o.on&&(o.key!=='head'||tog.head)&&(o.key!=='cu'||tog.cu);}
+function placeObj(o){const dz=(LAYER[o.key]||0)*expT;for(const m of o.meshes){m.position.z=dz;m.visible=vis(o);}}
+function refreshVis(){for(const o of Object.values(OBJ)){placeObj(o);o.el.classList.toggle('solo',solo===o.key);o.el.querySelector('input').checked=o.on;}
+  if(head)head.visible=vis(OBJ.head)&&expT<0.05;}
+function setExp(on){tog.exp=on;expGoal=on?1:0;$('pExp').textContent=on?'분해도 끄기':'분해도 켜기';
+  document.querySelectorAll('#tg button[data-k=exp]').forEach(b=>b.classList.toggle('on',on));}
 const frameMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.05,transparent:true,opacity:.32,depthWrite:false,side:THREE.DoubleSide});
-function applyTog(){if(!A)return;head.visible=tog.head;frameMat.opacity=tog.xray?0.3:1;frameMat.depthWrite=!tog.xray;frameMat.needsUpdate=true;cuMesh.visible=tog.cu;
+function applyTog(){if(!A)return;frameMat.opacity=tog.xray?0.3:1;frameMat.depthWrite=!tog.xray;frameMat.needsUpdate=true;refreshVis();
   document.querySelectorAll('#tg button[data-k]').forEach(b=>b.classList.toggle('on',!!tog[b.dataset.k]));if(cur)show(cur,true);}
 document.querySelectorAll('#tg button').forEach(b=>b.onclick=()=>{if(b.dataset.v)return setView(b.dataset.v);const k=b.dataset.k;
-  if(k==='cmp'){if(!F.patent||!F.final)return;tog.cmp=!tog.cmp;cmpState=0;cmpTick();}else{tog[k]=!tog[k];applyTog();}});
+  if(k==='cmp'){if(!F.patent||!F.final)return;tog.cmp=!tog.cmp;cmpState=0;cmpTick();}else if(k==='exp'){setExp(!tog.exp);}else{tog[k]=!tog[k];applyTog();}});
 async function init(){
   sb('형상 불러오는 중',true);
   A=await (await fetch('/api/layout_assets')).json();
@@ -184,15 +208,15 @@ async function init(){
   $('facts').innerHTML=A.patent.facts.map(f=>`<li>${f}</li>`).join('');
   $('dims').innerHTML+=A.dims.map(d=>`<tr><td>${d[0]}</td><td class="mono">${d[1]}</td><td class="l">${d[2].startsWith('가정')?'<span class="tag a">가정</span>'+d[2].slice(2):d[2]}</td></tr>`).join('');
   $('ptab').innerHTML+=A.part_table.map(p=>`<tr><td>${p.ko}${p.move?' <span class="tag b">이동</span>':''}</td><td class="l">${p.side} ${p.y[0]|0}–${p.y[1]|0}</td><td class="mono">${p.g}</td><td class="mono">${p.W||'–'}</td></tr>`).join('');
-  head=new THREE.Mesh(geo(A.head),new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:.75}));scene.add(head);
+  head=new THREE.Mesh(geo(A.head),new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:.75}));scene.add(head);reg('head','마네킹 머리','#d8c3a8',head);
   const fg=geo(A.frame);frameCol=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(frameCol,3));
-  frameVi=u32(A.frame_vi);frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);
-  lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);
-  for(const p of A.parts){const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.5,metalness:p.name.startsWith('hinge')?.6:.1}));scene.add(m);parts.push(m);}
+  frameVi=u32(A.frame_vi);frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);reg('frame','하우징 · 앞 테 (껍데기)','#2b2f36',frame);
+  lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);reg('lens','렌즈 (84 · 78)','#a9c8e8',lens);
+  for(const p of A.parts){const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.5,metalness:p.name.startsWith('hinge')?.6:.1}));scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
   cuPos=f32(A.wall);const n=A.n_wall,bg=new THREE.BoxGeometry(A.h*.98,A.h*.98,A.h*.98);
-  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);
+  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
   setRho(null);size();setView('L');
-  (function loop(){requestAnimationFrame(loop);ctl.update();R.render(scene,cam);})();
+  (function loop(){requestAnimationFrame(loop);if(Math.abs(expT-expGoal)>1e-3){expT+=(expGoal-expT)*0.12;if(Math.abs(expT-expGoal)<2e-3)expT=expGoal;refreshVis();}ctl.update();R.render(scene,cam);})();
   sb('준비 · 입력 3 단계는 바로 확인 가능. 오른쪽 위 버튼으로 계산 시작',false);
 }
 const M4=new THREE.Matrix4();
@@ -201,7 +225,7 @@ function setRho(r){const n=A.n_wall;for(let i=0;i<n;i++){const s=r?r[i]/255:0;co
 function setTemp(t){const n=frameVi.length;for(let i=0;i<n;i++){let c;if(t&&tog.temp)c=cmap(t[frameVi[i]]/255);else c=[.17,.19,.22];frameCol[3*i]=c[0];frameCol[3*i+1]=c[1];frameCol[3*i+2]=c[2];}
   frame.geometry.attributes.color.needsUpdate=true;}
 function setMoving(list){if(!list)return;for(const p of list){if(moving[p.name]){scene.remove(moving[p.name]);moving[p.name].geometry.dispose();}
-  const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.45,metalness:p.name==='cell60'?.5:.1}));moving[p.name]=m;scene.add(m);}}
+  const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.45,metalness:p.name==='cell60'?.5:.1}));moving[p.name]=m;scene.add(m);reg(p.name,p.ko+' · 이동',p.color,m);}}
 // ---------- 프레임
 let frames=[],F={},cur=null,live=false,lastParts=null;
 function show(fr,keep){cur=fr;const r=fr.rho?u8(fr.rho):null;setRho(r);setTemp(fr.T?u8(fr.T):null);
@@ -271,6 +295,16 @@ function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine;
 let cmpState=0,cmpT=null;
 function cmpTick(){clearTimeout(cmpT);if(!tog.cmp){applyTog();if(F.final)show(F.final);return;}
   document.querySelector('#tg button[data-k=cmp]').classList.add('on');show(cmpState?F.final:F.patent);cmpState^=1;cmpT=setTimeout(cmpTick,1600);}
+$('pAll').onclick=()=>{solo=null;for(const o of Object.values(OBJ))o.on=true;refreshVis();};
+$('pExp').onclick=()=>setExp(!tog.exp);
+const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let downXY=null;
+R.domElement.addEventListener('pointerdown',e=>downXY=[e.clientX,e.clientY]);
+R.domElement.addEventListener('pointerup',e=>{if(!downXY||Math.hypot(e.clientX-downXY[0],e.clientY-downXY[1])>4)return;
+  const r=R.domElement.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,cam);
+  const cand=Object.values(OBJ).filter(o=>o.key!=='head'&&o.key!=='frame'&&o.key!=='lens'&&o.key!=='cu').flatMap(o=>o.meshes.filter(m=>m.visible));
+  const h=ray.intersectObjects(cand)[0],tip=$('tip');
+  if(!h){tip.style.display='none';return;}const o=OBJ[h.object.userData.key];tip.textContent=o.ko;tip.style.display='block';
+  tip.style.left=(e.clientX-r.left+12)+'px';tip.style.top=(e.clientY-r.top-10)+'px';});
 $('bLive').onclick=()=>run('live');$('bReplay').onclick=()=>run('replay');
 init();
 </script>
