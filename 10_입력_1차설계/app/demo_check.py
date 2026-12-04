@@ -27,9 +27,24 @@ def check(name, fn):
         ok, msg = fn()
     except Exception as e:  # noqa: BLE001
         ok, msg = False, f"{type(e).__name__}: {e}"
+    if ok == "warn":                                   # 주의: 메인 시연(폰 거치대)에는 지장 없음 → 준비 완료를 막지 않음
+        print(f"  [주의] {name}  ({time.time() - t:.1f}s)  {msg}", flush=True)
+        return True
     results.append(ok)
     print(f"  [{'통과' if ok else '실패'}] {name}  ({time.time() - t:.1f}s)  {msg}", flush=True)
     return ok
+
+
+def optional(fn):
+    """다른 예시(TV · 글래스 · 템플릿 거치대) 점검: 실패해도 '주의' — 메인 시연(폰 거치대)은 그대로 됨 (2026-12-04).
+    예전엔 PyTorch 가 없으면 '템플릿 거치대' 점검이 실패 → '준비 안 됨' 으로 start_demo 가 멈춤."""
+    def run():
+        try:
+            ok, msg = fn()
+        except Exception as e:  # noqa: BLE001
+            ok, msg = False, f"{type(e).__name__}: {e}"
+        return (True, msg) if ok else ("warn", msg + " — 폰 거치대 시연에는 지장 없음")
+    return run
 
 
 def py_version():
@@ -129,7 +144,7 @@ def tplai_ok():
     try:
         import torch  # noqa: F401
     except ImportError:
-        return False, "PyTorch 없음 → 템플릿 거치대는 치수 최적화로 대신 돎"
+        return False, "PyTorch 없음 → DXF · STEP · STL 거치대는 치수 최적화로 대신 돎 (결과 · 화면 정상)"
     return True, "학습 모델 " + ", ".join(os.path.basename(f)[:-3] for f in fs)
 
 
@@ -155,8 +170,8 @@ def main():
         check("초기 설계 (영상과 같은 미충족 4개)", first_ok)
         check("최종 형상 (영상과 같은 결과)", final_ok)
     if all(results) and "--no-dimopt" not in sys.argv:
-        check("치수 최적화 (TV · 글래스)", dimopt_ok)
-        check("템플릿 거치대 형상 AI × 물리 AI (DXF · STEP · STL)", tplai_ok)
+        check("치수 최적화 (TV · 글래스)", optional(dimopt_ok))
+        check("템플릿 거치대 형상 AI × 물리 AI (DXF · STEP · STL)", optional(tplai_ok))
     if "--no-port" not in sys.argv:
         check("포트", port_ok)
     if all(results):
