@@ -363,6 +363,11 @@ def _dxf(name, p):
 def ingest(name, data):
     t = time.time()
     ext = os.path.splitext(name or "")[1].lower()
+    from .glasses_layout import patent as _pat                  # 입력 특허 (AI 글래스 부품 배치) — 문서 정보의 특허 번호로 알아봄
+    if _pat.detect(name, data):
+        out = _pat.ingest(name, data)
+        out.update(name=name, ext=ext, label="PDF 특허", seconds=round(time.time() - t, 2))
+        return out
     if ext in DOC_EXT:
         out, label = read_doc(name, data), DOC_EXT[ext]
     elif ext in CAD_EXT:

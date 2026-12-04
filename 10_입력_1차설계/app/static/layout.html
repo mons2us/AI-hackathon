@@ -76,6 +76,10 @@ canvas#curve{width:100%;height:170px;display:block;background:#111821;border-rad
 .pl label:hover{background:var(--soft)}.pl label.solo{background:rgba(59,130,246,.25)}
 .pl input{accent-color:var(--blue);margin:0}.pl .sw{width:10px;height:10px;border-radius:2px;flex:none}
 #tip{position:absolute;pointer-events:none;background:rgba(14,19,27,.92);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12.5px;display:none;z-index:3}
+body.embed header,body.embed #left,body.embed .sbar{display:none}
+body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
+.acts{display:flex;gap:8px}.acts button{flex:1}
+.prod a{color:#8fb3ff}.prod ul{margin:6px 0 0;padding-left:16px;color:var(--ink2);font-size:12.5px}
 .sbar{height:28px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#1c2533;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px}
 .dot.run{background:var(--blue);animation:bl 1s ease-in-out infinite alternate}@keyframes bl{to{opacity:.3}}
@@ -126,6 +130,9 @@ canvas#curve{width:100%;height:170px;display:block;background:#111821;border-rad
     <div class="sl"><input type="range" id="slider" min="0" max="0" value="0" disabled><span id="sltxt">—</span></div>
   </div>
   <div class="col" id="right">
+    <div class="card" id="cAct" style="display:none"><div class="acts"><button id="eOpt" class="pri" disabled>물리 기반 최적화 실행</button><button id="eRep" disabled title="같은 사양 값으로 저장해 둔 계산을 다시 보여 줍니다">저장된 계산 재생</button></div>
+      <div class="note" id="eNote">초기 설계: 특허 구조를 3D 로 만들고 온도를 계산합니다</div></div>
+    <div class="card prod" id="cProd"><h2><i>i</i>참고: 실제 제품 (추정)</h2><div class="sub" id="prodName"></div><ul id="prodSpecs"></ul><div class="note" id="prodNote"></div><div class="note" id="prodLinks"></div></div>
     <div class="card" id="c4"><h2><i>4</i>물리 판정: 특허 구조</h2>
       <div class="sub">3D 열전도 · 머리 쪽 면은 공기층 · 복사로 피부(34 °C)와 열교환 (가정)</div>
       <table id="t4"><tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr></table>
@@ -206,6 +213,8 @@ async function init(){
   A=await (await fetch('/api/layout_assets')).json();
   $('patTitle').innerHTML=`<b>${A.patent.no}</b> · ${A.patent.title} · ${A.patent.date}`;
   $('facts').innerHTML=A.patent.facts.map(f=>`<li>${f}</li>`).join('');
+  if(A.product){$('prodName').textContent=`${A.product.name} · ${A.product.year}`;$('prodSpecs').innerHTML=A.product.specs.map(x=>`<li>${x}</li>`).join('');
+    $('prodNote').textContent=A.product.note;$('prodLinks').innerHTML='출처: '+A.product.links.map(l=>`<a href="${l[1]}" target="_blank" rel="noopener">${l[0]}</a>`).join(' · ');}
   $('dims').innerHTML+=A.dims.map(d=>`<tr><td>${d[0]}</td><td class="mono">${d[1]}</td><td class="l">${d[2].startsWith('가정')?'<span class="tag a">가정</span>'+d[2].slice(2):d[2]}</td></tr>`).join('');
   $('ptab').innerHTML+=A.part_table.map(p=>`<tr><td>${p.ko}${p.move?' <span class="tag b">이동</span>':''}</td><td class="l">${p.side} ${p.y[0]|0}–${p.y[1]|0}</td><td class="mono">${p.g}</td><td class="mono">${p.W||'–'}</td></tr>`).join('');
   head=new THREE.Mesh(geo(A.head),new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:.75}));scene.add(head);reg('head','마네킹 머리','#d8c3a8',head);
@@ -218,6 +227,7 @@ async function init(){
   setRho(null);size();setView('L');
   (function loop(){requestAnimationFrame(loop);if(Math.abs(expT-expGoal)>1e-3){expT+=(expGoal-expT)*0.12;if(Math.abs(expT-expGoal)<2e-3)expT=expGoal;refreshVis();}ctl.update();R.render(scene,cam);})();
   sb('준비 · 입력 3 단계는 바로 확인 가능. 오른쪽 위 버튼으로 계산 시작',false);
+  if(EMB){setTimeout(size,50);}
 }
 const M4=new THREE.Matrix4();
 function setRho(r){const n=A.n_wall;for(let i=0;i<n;i++){const s=r?r[i]/255:0;const k=s>0.12?Math.min(1,.35+.65*s):0;
@@ -256,12 +266,15 @@ function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.heig
   line('batt','#8fb3ff');line('skin','#2bd197');
   g.fillStyle='#2bd197';g.fillText('머리 쪽 면',60,24);g.fillStyle='#8fb3ff';g.fillText('배터리 60',190,24);}
 // ---------- 실행
+const EMB=/[?&]embed=1/.test(location.search);let PARAMS={};
+function tell(m){if(EMB&&parent!==window)parent.postMessage(Object.assign({fp:1},m),'*');}
 async function run(mode){
-  ['bLive','bReplay'].forEach(i=>$(i).disabled=true);frames=[];F={};H=[];lastParts=null;$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
+  const btns=['bLive','bReplay','eOpt','eRep'];btns.forEach(i=>$(i).disabled=true);
+  frames=[];F={};lastParts=null;H=[];$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
   $('t6').innerHTML='<tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr>';$('res').textContent='계산 중…';drawCurve();
-  setStep(1);
-  const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})})).json();
-  live=r.mode==='live';$('vtag').style.display=live?'none':'';$('vtag').textContent='저장된 계산 재생';
+  setStep(1);tell({step:mode==='initial'?2:3,busy:true});
+  const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,params:PARAMS})})).json();
+  live=r.mode!=='replay';$('vtag').style.display=live?'none':'';$('vtag').textContent='저장된 계산 재생';
   sb(live?'실시간 계산 시작':'저장된 계산 재생 (같은 입력으로 계산해 둔 결과)',true);
   let since=0;
   while(true){
@@ -270,11 +283,16 @@ async function run(mode){
     for(const e of j.frames||[]){since++;
       if(e.kind==='stage'){const k={'3d':2,opt:4,verify:5}[e.stage];if(k!==undefined)setStep(k);sb(e.note,true);}
       else addFrame(e);}
-    if(j.done&&j.result){finish(j.result);break;}
+    if(j.done&&j.result){if(j.result.result&&j.result.result.initial)finishInitial(j.result);else finish(j.result);break;}
     await new Promise(z=>setTimeout(z,(j.frames||[]).length?60:300));
   }
-  ['bLive','bReplay'].forEach(i=>$(i).disabled=false);
+  btns.forEach(i=>$(i).disabled=false);$('eRep').disabled=!HAS_MEMO;
 }
+let HAS_MEMO=false;
+function finishInitial(rep){const R0=rep.result;HAS_MEMO=!!rep.has_memo;
+  $('res').innerHTML=`특허 구조 그대로: 머리 쪽 면 <b>${R0.patent.skin.toFixed(1)} °C</b> · 배터리 60 ${R0.patent.batt.toFixed(1)} °C (구리 ${R0.params.cu_g} g). 물리 기반 최적화를 실행하면 같은 구리 양에서 더 좋은 배치를 찾습니다.`;
+  $('eNote').textContent=`초기 설계 계산 ${R0.elapsed_s} s · 다음: 물리 기반 최적화 (실시간 약 1~2 분)`+(HAS_MEMO?' · 같은 사양 저장본 있음':'');
+  setStep(3);sb('초기 설계 완료',false);if(F.patent)show(F.patent);tell({step:2,done:true,patent:R0.patent});}
 function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine;
   if(fi){$('t6').innerHTML+=[['시트 없음',R0.none.skin,fi.none.skin],['특허 구조',p.skin,fi.patent.skin],['최적',o.skin,fi.opt.skin]].map(r=>`<tr><td>${r[0]}</td><td class="mono">${r[1].toFixed(2)}</td><td class="mono"><b>${r[2].toFixed(2)}</b></td></tr>`).join('')+
     `<tr><td class="l" colspan=3>격자 ${fi.cells.toLocaleString()} 칸 · 배터리 60: 특허 ${fi.patent.batt.toFixed(1)} → 최적 ${fi.opt.batt.toFixed(1)} °C</td></tr>`;}
@@ -289,7 +307,7 @@ function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine;
    <div class="note">기판을 앞쪽(머리와 떨어진 곳)으로 옮긴 효과가 가장 큼. 구리는 ${left}. 특허 배치 기판 위치 48 · 배터리 40 (y 중심, mm).</div>
    <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열(프로세서 0.4 W · 프로젝터 0.15 W · 기판 64 0.05 W · 카메라 0.05 W), 재료 열전도율, 머리 쪽 열교환, 구리 0.4 g. 특허에는 수치가 없음.</div>
    <div class="note">${rep.mode==='replay'?'저장된 계산 재생 ('+(rep.saved||'')+' 계산)':'방금 이 컴퓨터에서 계산'} · 걸린 시간 ${R0.elapsed_s} s</div>`;
-  setStep(6);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);
+  setStep(6);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);tell({step:3,done:true,delta:d});
   if(F.final){show(F.final);$('slider').value=frames.indexOf(F.final);}
 }
 let cmpState=0,cmpT=null;
@@ -306,7 +324,10 @@ R.domElement.addEventListener('pointerup',e=>{if(!downXY||Math.hypot(e.clientX-d
   if(!h){tip.style.display='none';return;}const o=OBJ[h.object.userData.key];tip.textContent=o.ko;tip.style.display='block';
   tip.style.left=(e.clientX-r.left+12)+'px';tip.style.top=(e.clientY-r.top-10)+'px';});
 $('bLive').onclick=()=>run('live');$('bReplay').onclick=()=>run('replay');
-init();
+$('eOpt').onclick=()=>run('live');$('eRep').onclick=()=>run('replay');
+window.FP={ready:null,initial(p){PARAMS=p||{};return FP.ready.then(()=>run('initial'));},run(mode,p){if(p)PARAMS=p;return run(mode);}};
+if(EMB){document.body.classList.add('embed');$('cAct').style.display='';}
+FP.ready=init();
 </script>
 </body>
 </html>

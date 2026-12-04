@@ -399,10 +399,15 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(n).decode("utf-8"))
             sketch = pipeline.decode_image(req["sketch"]) if req.get("sketch") else None
             image = pipeline.decode_image(req["image"]) if req.get("image") else None
-            if sketch is None and image is None and not (req.get("text") or "").strip():
+            if sketch is None and image is None and not (req.get("text") or "").strip() and not req.get("attach"):
                 return self._send(400, {"error": "원하는 조건을 쓰거나, 스케치를 그리거나, 사진을 올려 주세요."})
             from formproof_input import spec_table
             t = time.time()
+            if any((a or {}).get("flow") == "glasses_layout" for a in req.get("attach") or []):   # 입력 특허 → AI 글래스 부품 배치 사양
+                from formproof_input.glasses_layout import patent
+                return self._send(200, dict(product="glasses_patent", template=None, flow="glasses_layout",
+                                            note="특허 US 12,265,226 · 부품 배치 · 방열", rows=patent.spec_rows(req.get("edits")),
+                                            seconds=round(time.time() - t, 2)))
             # 사양 표는 스케치 비교 + 규칙 표만 계산(그림 · CAD 없음) → 초기 설계 · 뒤 DB 채우기의 LOCK 을 기다리지 않는다.
             # (예전엔 LOCK 을 잡아, 서버 첫 실행 때 DB 를 채우는 동안 '설계 사양'이 수십 초 반응 없음)
             with SPEC_LOCK:
@@ -490,12 +495,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
     def _layout_run(self):
-        """{mode: 'live' | 'replay'} — live = 지금 실제로 계산 (약 1~2 분), replay = 같은 입력으로 저장한 계산을 다시 보여 줌 (화면에 표시)."""
-        from formproof_input.glasses_layout import study
+        """{mode: 'initial' | 'live' | 'replay', params: 설계 사양에서 고친 값}
+        initial = 특허 구조 판정까지 (초기 설계 단계, 실제 계산), live = 최적화까지 지금 실제로 계산 (약 1~2 분),
+        replay = 같은 입력(같은 사양 값)으로 저장한 계산을 다시 보여 줌 (화면에 표시). 저장본이 없으면 live."""
+        from formproof_input.glasses_layout import study, patent
         n = int(self.headers.get("Content-Length", 0))
         req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
-        memo = os.path.join(os.path.dirname(study.ASSET), f"run_{study.VERSION}.json")
-        mode = "replay" if req.get("mode") == "replay" and os.path.exists(memo) else "live"
+        params = patent.params(req.get("params"))
+        memo = os.path.join(os.path.dirname(study.ASSET), f"run_{study.VERSION}_{patent.key(params)}.json")
+        mode = req.get("mode") if req.get("mode") == "initial" else "replay" if req.get("mode") == "replay" and os.path.exists(memo) else "live"
         jid = "lay-" + uuid.uuid4().hex[:8]
         now = time.time()
         J = JOBS[jid] = dict(stage="대기 (앞 요청 계산 중)", detail="", t0=now, ts=now, history=[], done=False, error=None, rep=None, frames=[])
@@ -519,17 +527,18 @@ class Handler(BaseHTTPRequestHandler):
                         ev.append(e); J["frames"].append(e)
                         if e.get("kind") == "stage":
                             J.update(stage=e["stage"], detail=e.get("note", ""), ts=time.time())
-                    res = study.run(on)
+                    res = study.run(on, params=params, initial=mode == "initial")
                     saved = time.strftime("%Y-%m-%d %H:%M")
-                    with open(memo, "w", encoding="utf-8") as f:
-                        json.dump(dict(result=res, events=ev, saved=saved), f, ensure_ascii=False)
-                J.update(rep=dict(result=res, mode="live", saved=saved), done=True)
+                    if mode == "live":
+                        with open(memo, "w", encoding="utf-8") as f:
+                            json.dump(dict(result=res, events=ev, saved=saved), f, ensure_ascii=False)
+                J.update(rep=dict(result=res, mode=mode, saved=saved, has_memo=os.path.exists(memo)), done=True)
             except Exception as e:                                      # noqa: BLE001
                 traceback.print_exc()
                 J.update(error=f"계산 실패: {e}", done=True)
 
         threading.Thread(target=work, daemon=True).start()
-        return self._send(200, {"job": jid, "mode": mode})
+        return self._send(200, {"job": jid, "mode": mode, "has_memo": os.path.exists(memo)})
 
     def _opt_run(self):
         """간이 물리 최적화 시작: {run_id} (이미 만든 초기 설계) 또는 {template} (먼저 초기 설계), iters, vol_frac."""

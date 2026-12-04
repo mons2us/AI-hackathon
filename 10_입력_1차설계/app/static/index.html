@@ -97,6 +97,9 @@ select.btn{width:100%;margin-top:8px}
 body:not(.layout-a) .views{grid-template-columns:minmax(0,1fr) clamp(220px,15vw,300px) clamp(290px,19vw,380px);grid-template-rows:minmax(0,1fr)}
 body:not(.layout-a) .views .c3d{grid-column:1;grid-row:1}
 .views .cgrp{display:none}
+#layFrame{display:none}
+.views.lay>*:not(#layFrame){display:none!important}
+.views.lay #layFrame{display:block;grid-column:1/-1;grid-row:1/-1;width:100%;height:100%;min-height:0;border:0;border-radius:14px;background:#0e131b}
 body:not(.layout-a) .views .cgrp{display:block;grid-column:1/3;grid-row:1;background:var(--card);border:1px solid #e6e9ef;border-radius:14px}
 body:not(.layout-a) .views .c3d,body:not(.layout-a) .views .csim{background:transparent;border:0;position:relative}
 body:not(.layout-a) .views .c3d{padding-right:4px}body:not(.layout-a) .views .csim{padding-left:4px}
@@ -706,7 +709,7 @@ function inputReq(){
   if(S.mode==='file'){if(hasSketch())req.sketch=pad.toDataURL('image/png');else if(S.image)req.image=S.image;}   // 파일 탭에서도 그린 스케치 · 올린 사진이 먼저
   const ok=S.files.filter(f=>!f.busy&&!f.err);
   if(ok.length){
-    req.attach=ok.map(f=>({name:f.name,kind:f.kind,label:f.label,rows:f.rows||[]}));
+    req.attach=ok.map(f=>({name:f.name,kind:f.kind,label:f.label,rows:f.rows||[],flow:f.flow||null}));
     // 형상 입력: 스케치 > 사진 > 문서 그림 > CAD 실루엣 (스케치 · 사진이 없을 때만 파일 그림을 씀)
     if(!req.sketch&&!req.image){const g=ok.find(f=>f.kind==='doc'&&f.image)||ok.find(f=>f.kind==='image'&&f.image)||ok.find(f=>f.kind==='cad'&&f.image);if(g)req.image=g.image;}
   }
@@ -774,9 +777,29 @@ async function makeSpec(keepEdits){
 }
 $('#bSpec').onclick=()=>makeSpec(false);
 $('#bConfirm').onclick=()=>{if(!S.spec||S.spec.stale)return;S.spec.confirmed=true;showSpec(S.spec.data,false);};
+/* ---------- 입력 특허 (AI 글래스 부품 배치): 초기 설계 · 물리 최적화를 같은 화면 오른쪽 영역에서 (/layout?embed=1) ---------- */
+function layOff(){const v=$('#views');if(v.classList.contains('lay')){v.classList.remove('lay');}}
+async function glassesRun(){
+  const v=$('#views');let fr=$('#layFrame');
+  if(!fr){fr=document.createElement('iframe');fr.id='layFrame';fr.title='AI 글래스 부품 배치';fr.src='/layout?embed=1';v.appendChild(fr);
+    await new Promise(ok=>fr.addEventListener('load',ok,{once:true}));}
+  v.classList.add('lay');$('#empty').style.display='none';
+  for(let i=0;i<100&&!(fr.contentWindow.FP&&fr.contentWindow.FP.ready);i++)await new Promise(ok=>setTimeout(ok,100));
+  const p={};for(const [k,val] of Object.entries(S.spec.edits||{}))p[k]=val;
+  S.lay={busy:true};updateActs();
+  fr.contentWindow.FP.initial(p);
+}
+window.addEventListener('message',e=>{const m=e.data;if(!m||!m.fp)return;
+  if(m.step!=null)setStep(m.step);
+  if(m.step===2&&m.done)guide('3 초기 설계 완료',`특허 구조 그대로: 머리 쪽 면 ${m.patent.skin.toFixed(1)} °C · 배터리 ${m.patent.batt.toFixed(1)} °C — 오른쪽 '물리 기반 최적화 실행'`);
+  if(m.step===3&&m.busy)guide('4 물리 최적화','방열 시트 모양과 부품 위치를 미분으로 찾는 중 (3D 열전도 · adjoint)');
+  if(m.step===3&&m.done)guide('4 물리 최적화 완료',`특허 구조 대비 머리 쪽 면 ${m.delta.toFixed(1)} °C 낮음 (정밀 판정, 같은 구리 양)`);
+  if(m.done){S.lay=null;updateActs();}});
 async function run(){
   const sp=S.spec;
   if(!sp||!sp.confirmed||sp.stale){toast('설계 사양을 만들고 확정해 주세요.');return;}
+  if(sp.data.flow==='glasses_layout')return glassesRun();
+  layOff();
   if(S.opt)return;
   const req={...sp.req,spec:sp.edits};
   S.last={...req};
