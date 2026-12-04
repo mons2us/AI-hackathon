@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FormProof · AI 글래스 부품 배치</title>
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/vendor/OrbitControls.js"></script>
+<style>
+:root{--bg:#0e131b;--card:#151c27;--soft:#1c2533;--ink:#eef2f8;--ink2:#a3b0c2;--ink3:#6b778a;--line:#273244;--blue:#3b82f6;--green:#2bd197;--red:#ff6b78;--amber:#ffc04d;--cu:#e08a3c;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;display:flex;flex-direction:column}
+.mono{font-family:"DejaVu Sans Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+header{height:56px;flex:none;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--card)}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--blue);display:grid;place-items:center}
+.brand b{font-size:17px}.brand span{color:var(--ink2);font-size:13px;margin-left:8px}
+nav.steps{display:flex;gap:2px;margin-left:8px;flex-wrap:nowrap;overflow:auto}
+.step{color:var(--ink3);font-weight:700;font-size:13px;padding:5px 9px;border-radius:8px;white-space:nowrap}
+.step i{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;border:2px solid currentColor;font-style:normal;font-size:11px;margin-right:6px}
+.step.done{color:var(--ink2)}.step.done i{background:var(--green);border-color:var(--green);color:#0e131b}
+.step.on{color:#fff;background:rgba(59,130,246,.2);box-shadow:inset 0 0 0 1px rgba(59,130,246,.6)}.step.on i{background:var(--blue);border-color:var(--blue)}
+.hb{margin-left:auto;display:flex;gap:8px}
+button{font:inherit;font-weight:700;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);padding:7px 13px;cursor:pointer}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr) 370px}
+.col{overflow:auto;border-right:1px solid var(--line);background:var(--card)}
+.col:last-child{border-right:0;border-left:1px solid var(--line)}
+.card{padding:14px 16px;border-bottom:1px solid var(--line)}
+.card h2{margin:0 0 8px;font-size:15px;display:flex;align-items:center;gap:8px}
+.card h2 i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--soft);font-style:normal;font-size:11px;color:var(--ink2)}
+.card.on h2 i{background:var(--blue);color:#fff}.card.ok h2 i{background:var(--green);color:#0e131b}
+.card .sub{color:var(--ink2);font-size:12.5px;margin:-2px 0 8px}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.figs figure{margin:0;background:#fff;border-radius:6px;padding:4px;cursor:zoom-in}
+.figs img{width:100%;display:block}
+.figs figcaption{color:#334;font-size:11px;text-align:center}
+.figs figure.wide{grid-column:span 2}
+ul.facts{margin:8px 0 0;padding-left:16px;color:var(--ink2);font-size:12.5px}
+ul.facts li{margin:2px 0}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:4px 5px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th{color:var(--ink2);font-weight:600;background:#1a2230}
+th:first-child,td:first-child{text-align:left}
+td.l{text-align:left;color:var(--ink2)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--soft);color:var(--ink2)}
+.tag.a{background:rgba(255,192,77,.15);color:var(--amber)}.tag.g{background:rgba(43,209,151,.15);color:var(--green)}.tag.b{background:rgba(59,130,246,.2);color:#8fb3ff}.tag.r{background:rgba(255,107,120,.15);color:var(--red)}
+.view{position:relative;min-width:0;background:radial-gradient(ellipse at 50% 42%,#26344a 0%,#121a26 78%)}
+#gl{position:absolute;inset:0}
+.ov{position:absolute;left:14px;top:12px;right:14px;display:flex;gap:10px;align-items:flex-start;pointer-events:none}
+.ov .st{font-size:16px;font-weight:700}
+.ov .nt{color:var(--ink2);font-size:12.5px}
+.tg{position:absolute;left:14px;bottom:56px;display:flex;gap:6px;flex-wrap:wrap}
+.tg button{padding:5px 10px;font-size:12.5px;background:rgba(21,28,39,.85)}
+.tg button.on{border-color:var(--blue);color:#fff;background:rgba(59,130,246,.3)}
+.cbar{position:absolute;right:14px;top:56px;width:16px;height:210px;border-radius:4px}
+.cbl{position:absolute;right:36px;font-size:11.5px;color:var(--ink2)}
+.sl{position:absolute;left:14px;right:14px;bottom:14px;display:flex;gap:10px;align-items:center}
+.sl input{flex:1}
+.sl span{min-width:150px;text-align:right;color:var(--ink2);font-size:12.5px}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.kpi div{background:var(--soft);border-radius:8px;padding:7px 10px}
+.kpi small{display:block;color:var(--ink2);font-size:11.5px}
+.kpi b{font-size:20px}
+.kpi b.cu{color:var(--cu)}
+canvas#curve{width:100%;height:170px;display:block;background:#111821;border-radius:8px}
+.big{font-size:26px;font-weight:800}
+.note{color:var(--ink3);font-size:11.5px;margin-top:8px}
+.log{max-height:120px;overflow:auto;font-size:12px;color:var(--ink2);margin-top:6px}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;place-items:center;z-index:9}
+#zoom img{max-width:92vw;max-height:92vh;background:#fff;border-radius:8px;padding:8px}
+.sbar{height:28px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#1c2533;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px}
+.dot.run{background:var(--blue);animation:bl 1s ease-in-out infinite alternate}@keyframes bl{to{opacity:.3}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></div>
+  <div class="brand"><b>FormProof</b><span>AI 글래스 부품 배치 · 방열 역설계</span></div>
+  <nav class="steps" id="steps"></nav>
+  <div class="hb"><button id="bReplay" title="같은 입력으로 저장해 둔 계산을 다시 보여 줍니다">저장된 계산 재생</button><button id="bLive" class="pri" title="지금 이 컴퓨터에서 실제로 계산합니다 (약 1~2 분)">실시간 계산</button></div>
+</header>
+<div class="grid">
+  <div class="col" id="left">
+    <div class="card on" id="c1"><h2><i>1</i>입력: 특허 문서</h2>
+      <div class="sub" id="patTitle"></div>
+      <div class="figs">
+        <figure><img src="/static/glasses_patent/cover.png" alt="특허 첫 장"><figcaption>첫 장</figcaption></figure>
+        <figure><img src="/static/glasses_patent/fig3.png" alt="FIG. 3"><figcaption>FIG. 3 평면도 · 부품 배치</figcaption></figure>
+        <figure class="wide"><img src="/static/glasses_patent/fig4.png" alt="FIG. 4"><figcaption>FIG. 4 측면도</figcaption></figure>
+        <figure class="wide"><img src="/static/glasses_patent/fig5.png" alt="FIG. 5"><figcaption>FIG. 5 정면도</figcaption></figure>
+      </div>
+      <ul class="facts" id="facts"></ul>
+    </div>
+    <div class="card" id="c2"><h2><i>2</i>형상: 도면 → 3D</h2>
+      <div class="sub">도면 비율로 만든 형상을 마네킹 머리에 씌움. 절대 크기는 가정</div>
+      <table id="dims"><tr><th>치수</th><th>값</th><th>근거</th></tr></table>
+    </div>
+    <div class="card" id="c3"><h2><i>3</i>부품표 (특허 부호)</h2>
+      <div class="sub">위치는 FIG. 3. 무게 · 발열은 특허에 없어 가정</div>
+      <table id="ptab"><tr><th>부품</th><th>자리</th><th>g</th><th>W</th></tr></table>
+    </div>
+  </div>
+  <div class="view" id="view">
+    <div id="gl"></div>
+    <div class="ov"><div><div class="st" id="vst">특허 구조 (입력)</div><div class="nt" id="vnt">왼쪽 다리 = 프로세서 · 배터리 60 · 방열판 310 / 오른쪽 다리 = 프로젝터 70</div></div><span class="tag a" id="vtag" style="display:none">저장된 계산 재생</span></div>
+    <canvas class="cbar" id="cbar" width="16" height="210"></canvas>
+    <div class="cbl" style="top:50px" id="cbHi">46 °C</div><div class="cbl" style="top:252px" id="cbLo">25 °C</div>
+    <div class="tg" id="tg">
+      <button data-k="head" class="on">머리</button><button data-k="xray" class="on">속 보기</button><button data-k="temp" class="on">온도</button><button data-k="cu" class="on">구리 시트</button>
+      <button data-k="cmp">특허 ↔ 최적 비교</button><button data-v="L">왼쪽</button><button data-v="T">위</button><button data-v="F">앞</button>
+    </div>
+    <div class="sl"><input type="range" id="slider" min="0" max="0" value="0" disabled><span id="sltxt">—</span></div>
+  </div>
+  <div class="col" id="right">
+    <div class="card" id="c4"><h2><i>4</i>물리 판정: 특허 구조</h2>
+      <div class="sub">3D 열전도 · 머리 쪽 면은 공기층 · 복사로 피부(34 °C)와 열교환 (가정)</div>
+      <table id="t4"><tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr></table>
+      <div class="log" id="sweep"></div>
+    </div>
+    <div class="card" id="c5"><h2><i>5</i>최적화: 미분으로 찾기</h2>
+      <div class="sub">설계 변수: 하우징 안쪽 벽 12,458 칸의 구리 유무 + 기판 · 배터리 60 위치. 구리 질량 0.4 g 고정 (가정)</div>
+      <canvas id="curve" width="680" height="340"></canvas>
+      <div class="kpi">
+        <div><small>머리 쪽 면 최고</small><b class="mono" id="kSkin">—</b></div>
+        <div><small>배터리 60 최고 (한도 45 °C, 가정)</small><b class="mono" id="kBatt">—</b></div>
+        <div><small>구리 두께 · 면적</small><b class="mono cu" id="kCu">—</b></div>
+        <div><small>기판 62 · 배터리 60 위치 (y 중심)</small><b class="mono" id="kLay">—</b></div>
+      </div>
+    </div>
+    <div class="card" id="c6"><h2><i>6</i>정밀 판정 (0.5 mm 격자)</h2>
+      <div class="sub">최적화는 1 mm 격자. 시트를 0/1 로 확정하고 8 배 고운 격자로 다시 계산</div>
+      <table id="t6"><tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr></table>
+    </div>
+    <div class="card" id="c7"><h2><i>7</i>결과</h2>
+      <div id="res" class="sub">계산을 실행하면 여기에 특허 대비 결과가 나옵니다.</div>
+    </div>
+  </div>
+</div>
+<div class="sbar"><span><span class="dot" id="dot"></span><b id="sbMsg">준비</b></span><span id="sbR" style="margin-left:auto"></span></div>
+<div id="zoom"><img alt=""></div>
+<script>
+const $=id=>document.getElementById(id);
+const STEPS=['특허 입력','도면 → 3D','부품표','물리 판정','최적화','정밀 판정','결과'];
+$('steps').innerHTML=STEPS.map((s,i)=>`<span class="step${i==0?' on':''}"><i>${i+1}</i>${s}</span>`).join('');
+function setStep(k){[...$('steps').children].forEach((e,i)=>{e.className='step'+(i<k?' done':i==k?' on':'')});
+  for(let i=1;i<=7;i++){const c=$('c'+i);c.classList.toggle('ok',i-1<k);c.classList.toggle('on',i-1==k);}
+  const c=$('c'+(k+1));if(c)c.scrollIntoView({block:'nearest',behavior:'smooth'});}
+function sb(msg,run){$('sbMsg').textContent=msg;$('dot').className='dot'+(run?' run':'');}
+function u8(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+const f32=s=>new Float32Array(u8(s).buffer),u32=s=>new Uint32Array(u8(s).buffer);
+document.querySelectorAll('.figs figure').forEach(f=>f.onclick=()=>{$('zoom').querySelector('img').src=f.querySelector('img').src;$('zoom').style.display='grid';});
+$('zoom').onclick=()=>$('zoom').style.display='none';
+// ---------- 색
+function cmap(t){t=Math.min(1,Math.max(0,t));const s=[[.13,.2,.45],[.13,.55,.85],[.2,.8,.6],[.95,.85,.25],[.95,.45,.15],[.8,.1,.15]];
+  const x=t*(s.length-1),i=Math.min(s.length-2,Math.floor(x)),f=x-i;return s[i].map((a,k)=>a+(s[i+1][k]-a)*f);}
+(()=>{const c=$('cbar').getContext('2d');for(let y=0;y<210;y++){const v=cmap(1-y/209);c.fillStyle=`rgb(${v.map(a=>a*255|0)})`;c.fillRect(0,y,16,1);}})();
+// ---------- 3D
+const view=$('gl'),R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(devicePixelRatio);view.appendChild(R.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,1,4000);cam.up.set(0,0,1);
+scene.add(new THREE.HemisphereLight(0xffffff,0x556677,0.8));
+const L1=new THREE.DirectionalLight(0xffffff,0.75);L1.position.set(-300,-200,400);scene.add(L1);
+const L2=new THREE.DirectionalLight(0xffffff,0.35);L2.position.set(300,250,150);scene.add(L2);
+const ctl=new THREE.OrbitControls(cam,R.domElement);ctl.enableDamping=true;
+function size(){const w=view.clientWidth,h=view.clientHeight;R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();}
+addEventListener('resize',size);
+const VIEWS={L:[[-390,-50,150],[-30,78,-8]],T:[[-40,85,470],[0,85,0]],F:[[-110,-400,70],[0,55,-8]]};
+function setView(k){const v=VIEWS[k];cam.position.set(...v[0]);ctl.target.set(...v[1]);ctl.update();}
+function geo(m){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(f32(m.v),3));g.setIndex(new THREE.BufferAttribute(u32(m.f),1));g.computeVertexNormals();return g;}
+let A=null,head,frame,lens,frameCol,frameVi,cuMesh,cuPos,moving={},parts=[];
+const tog={head:true,xray:true,temp:true,cu:true,cmp:false};
+const frameMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.05,transparent:true,opacity:.32,depthWrite:false,side:THREE.DoubleSide});
+function applyTog(){if(!A)return;head.visible=tog.head;frameMat.opacity=tog.xray?0.3:1;frameMat.depthWrite=!tog.xray;frameMat.needsUpdate=true;cuMesh.visible=tog.cu;
+  document.querySelectorAll('#tg button[data-k]').forEach(b=>b.classList.toggle('on',!!tog[b.dataset.k]));if(cur)show(cur,true);}
+document.querySelectorAll('#tg button').forEach(b=>b.onclick=()=>{if(b.dataset.v)return setView(b.dataset.v);const k=b.dataset.k;
+  if(k==='cmp'){if(!F.patent||!F.final)return;tog.cmp=!tog.cmp;cmpState=0;cmpTick();}else{tog[k]=!tog[k];applyTog();}});
+async function init(){
+  sb('형상 불러오는 중',true);
+  A=await (await fetch('/api/layout_assets')).json();
+  $('patTitle').innerHTML=`<b>${A.patent.no}</b> · ${A.patent.title} · ${A.patent.date}`;
+  $('facts').innerHTML=A.patent.facts.map(f=>`<li>${f}</li>`).join('');
+  $('dims').innerHTML+=A.dims.map(d=>`<tr><td>${d[0]}</td><td class="mono">${d[1]}</td><td class="l">${d[2].startsWith('가정')?'<span class="tag a">가정</span>'+d[2].slice(2):d[2]}</td></tr>`).join('');
+  $('ptab').innerHTML+=A.part_table.map(p=>`<tr><td>${p.ko}${p.move?' <span class="tag b">이동</span>':''}</td><td class="l">${p.side} ${p.y[0]|0}–${p.y[1]|0}</td><td class="mono">${p.g}</td><td class="mono">${p.W||'–'}</td></tr>`).join('');
+  head=new THREE.Mesh(geo(A.head),new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:.75}));scene.add(head);
+  const fg=geo(A.frame);frameCol=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(frameCol,3));
+  frameVi=u32(A.frame_vi);frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);
+  lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);
+  for(const p of A.parts){const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.5,metalness:p.name.startsWith('hinge')?.6:.1}));scene.add(m);parts.push(m);}
+  cuPos=f32(A.wall);const n=A.n_wall,bg=new THREE.BoxGeometry(A.h*.98,A.h*.98,A.h*.98);
+  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);
+  setRho(null);size();setView('L');
+  (function loop(){requestAnimationFrame(loop);ctl.update();R.render(scene,cam);})();
+  sb('준비 · 입력 3 단계는 바로 확인 가능. 오른쪽 위 버튼으로 계산 시작',false);
+}
+const M4=new THREE.Matrix4();
+function setRho(r){const n=A.n_wall;for(let i=0;i<n;i++){const s=r?r[i]/255:0;const k=s>0.12?Math.min(1,.35+.65*s):0;
+  M4.makeScale(k,k,k);M4.setPosition(cuPos[3*i],cuPos[3*i+1],cuPos[3*i+2]);cuMesh.setMatrixAt(i,M4);}cuMesh.instanceMatrix.needsUpdate=true;}
+function setTemp(t){const n=frameVi.length;for(let i=0;i<n;i++){let c;if(t&&tog.temp)c=cmap(t[frameVi[i]]/255);else c=[.17,.19,.22];frameCol[3*i]=c[0];frameCol[3*i+1]=c[1];frameCol[3*i+2]=c[2];}
+  frame.geometry.attributes.color.needsUpdate=true;}
+function setMoving(list){if(!list)return;for(const p of list){if(moving[p.name]){scene.remove(moving[p.name]);moving[p.name].geometry.dispose();}
+  const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.45,metalness:p.name==='cell60'?.5:.1}));moving[p.name]=m;scene.add(m);}}
+// ---------- 프레임
+let frames=[],F={},cur=null,live=false,lastParts=null;
+function show(fr,keep){cur=fr;const r=fr.rho?u8(fr.rho):null;setRho(r);setTemp(fr.T?u8(fr.T):null);
+  if(fr.parts){lastParts=fr.parts;}const ps=fr.parts||fr._parts;if(ps)setMoving(ps);
+  const L={none:'시트 없음 · 특허 배치',patent_sweep:'특허 구조 범위 훑기',patent:'특허 구조 (공정 기준)',opt:'최적화 진행',final:'최적 (0/1 시트)'};
+  $('vst').textContent=(L[fr.tag]||fr.tag)+(fr.tag==='opt'?` ${fr.rec.it} / ${fr.rec.iters}`:'');
+  $('vnt').textContent=`머리 쪽 면 ${fr.rec.skin.toFixed(2)} °C · 배터리 60 ${fr.rec.batt.toFixed(2)} °C`+(fr.rec.t_um?` · 구리 ${fr.rec.t_um} µm`:'')+(fr.rec.label?` · ${fr.rec.label}`:'');}
+function addFrame(e){e._parts=e.parts||lastParts;if(e.parts)lastParts=e.parts;frames.push(e);const s=$('slider');s.max=frames.length-1;s.disabled=false;
+  if(+s.value>=frames.length-2||live){s.value=frames.length-1;show(e);$('sltxt').textContent=`프레임 ${frames.length} 개`;}
+  if(e.tag==='none'){F.none=e;row4('시트 없음',e.rec);setStep(3);}
+  if(e.tag==='patent_sweep'){const d=document.createElement('div');d.textContent=`${e.rec.i}. ${e.rec.label}: ${e.rec.skin.toFixed(2)} °C`;$('sweep').prepend(d);}
+  if(e.tag==='patent'){F.patent=e;row4('특허 구조 (가장 좋은 범위)',e.rec,true);}
+  if(e.tag==='opt'){if(e.rec.it===0)setStep(4);H.push(e.rec);drawCurve();kpi(e.rec);}
+  if(e.tag==='final'){F.final=e;}}
+$('slider').oninput=e=>{const fr=frames[+e.target.value];if(fr){show(fr);$('sltxt').textContent=`${+e.target.value+1} / ${frames.length}`;}};
+function row4(name,r,b){$('t4').innerHTML+=`<tr><td>${b?'<b>'+name+'</b>':name}</td><td class="mono">${r.skin.toFixed(2)}</td><td class="mono">${r.batt.toFixed(2)}</td></tr>`;}
+function kpi(r){$('kSkin').textContent=r.skin.toFixed(2)+' °C';$('kBatt').textContent=r.batt.toFixed(2)+' °C';
+  $('kCu').textContent=`${r.t_um} µm · ${(r.area/100).toFixed(0)} cm²`;$('kLay').textContent=`${r.lay.board} · ${r.lay.cell60}`;}
+let H=[];
+function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.height;g.clearRect(0,0,W,Hh);
+  const lo=36,hi=46,X=i=>50+(W-70)*i/Math.max(1,(H[0]?H[0].iters:72)),Y=v=>Hh-34-(Hh-50)*(v-lo)/(hi-lo);
+  g.strokeStyle='#273244';g.fillStyle='#6b778a';g.font='20px sans-serif';
+  for(let v=lo;v<=hi;v+=2){g.beginPath();g.moveTo(50,Y(v));g.lineTo(W-14,Y(v));g.stroke();g.fillText(v,8,Y(v)+7);}
+  g.fillText('반복',W-60,Hh-6);
+  if(F.patent){g.setLineDash([10,8]);g.strokeStyle='#ffc04d';g.lineWidth=2;g.beginPath();g.moveTo(50,Y(F.patent.rec.skin));g.lineTo(W-14,Y(F.patent.rec.skin));g.stroke();g.setLineDash([]);
+    g.fillStyle='#ffc04d';g.fillText('특허 구조 '+F.patent.rec.skin.toFixed(1),W-230,Y(F.patent.rec.skin)-8);}
+  const line=(k,col)=>{g.strokeStyle=col;g.lineWidth=3;g.beginPath();H.forEach((r,i)=>{i?g.lineTo(X(r.it),Y(r[k])):g.moveTo(X(r.it),Y(r[k]))});g.stroke();};
+  line('batt','#8fb3ff');line('skin','#2bd197');
+  g.fillStyle='#2bd197';g.fillText('머리 쪽 면',60,24);g.fillStyle='#8fb3ff';g.fillText('배터리 60',190,24);}
+// ---------- 실행
+async function run(mode){
+  ['bLive','bReplay'].forEach(i=>$(i).disabled=true);frames=[];F={};H=[];lastParts=null;$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
+  $('t6').innerHTML='<tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr>';$('res').textContent='계산 중…';drawCurve();
+  setStep(1);
+  const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})})).json();
+  live=r.mode==='live';$('vtag').style.display=live?'none':'';$('vtag').textContent='저장된 계산 재생';
+  sb(live?'실시간 계산 시작':'저장된 계산 재생 (같은 입력으로 계산해 둔 결과)',true);
+  let since=0;
+  while(true){
+    const j=await (await fetch(`/api/job?id=${r.job}&since=${since}`)).json();
+    if(j.error){sb('오류: '+j.error,false);break;}
+    for(const e of j.frames||[]){since++;
+      if(e.kind==='stage'){const k={'3d':2,opt:4,verify:5}[e.stage];if(k!==undefined)setStep(k);sb(e.note,true);}
+      else addFrame(e);}
+    if(j.done&&j.result){finish(j.result);break;}
+    await new Promise(z=>setTimeout(z,(j.frames||[]).length?60:300));
+  }
+  ['bLive','bReplay'].forEach(i=>$(i).disabled=false);
+}
+function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine;
+  if(fi){$('t6').innerHTML+=[['시트 없음',R0.none.skin,fi.none.skin],['특허 구조',p.skin,fi.patent.skin],['최적',o.skin,fi.opt.skin]].map(r=>`<tr><td>${r[0]}</td><td class="mono">${r[1].toFixed(2)}</td><td class="mono"><b>${r[2].toFixed(2)}</b></td></tr>`).join('')+
+    `<tr><td class="l" colspan=3>격자 ${fi.cells.toLocaleString()} 칸 · 배터리 60: 특허 ${fi.patent.batt.toFixed(1)} → 최적 ${fi.opt.batt.toFixed(1)} °C</td></tr>`;}
+  const d=fi?fi.patent.skin-fi.opt.skin:p.skin-o.skin;
+  const left=R0.sheet_where.filter(w=>w.cells>0).map(w=>`${w.side} ${w.face} ${w.cells}칸`).join(' · ');
+  $('res').innerHTML=`<div class="big">${(fi?fi.patent.skin:p.skin).toFixed(1)} → <span style="color:var(--green)">${(fi?fi.opt.skin:o.skin).toFixed(1)} °C</span></div>
+   <div>머리 쪽 면 최고 온도 <b>${d.toFixed(1)} °C 낮음</b> (특허 구조 대비, 구리 ${R0.cu_g} g 같게, 정밀 판정 기준)</div>
+   <table style="margin-top:8px"><tr><th>무엇을 바꿨나</th><th>머리 쪽 면</th></tr>
+   <tr><td>특허 구조 그대로</td><td class="mono">${p.skin.toFixed(2)}</td></tr>
+   <tr><td>기판 62 ${R0.opt.lay.board} · 배터리 60 ${R0.opt.lay.cell60} 로 옮김 (시트는 특허 모양)</td><td class="mono">${R0.only_layout.skin.toFixed(2)}</td></tr>
+   <tr><td>옮김 + 시트 모양 최적화</td><td class="mono"><b>${o.skin.toFixed(2)}</b></td></tr></table>
+   <div class="note">기판을 앞쪽(머리와 떨어진 곳)으로 옮긴 효과가 가장 큼. 구리는 ${left}. 특허 배치 기판 위치 48 · 배터리 40 (y 중심, mm).</div>
+   <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열(프로세서 0.4 W · 프로젝터 0.15 W · 기판 64 0.05 W · 카메라 0.05 W), 재료 열전도율, 머리 쪽 열교환, 구리 0.4 g. 특허에는 수치가 없음.</div>
+   <div class="note">${rep.mode==='replay'?'저장된 계산 재생 ('+(rep.saved||'')+' 계산)':'방금 이 컴퓨터에서 계산'} · 걸린 시간 ${R0.elapsed_s} s</div>`;
+  setStep(6);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);
+  if(F.final){show(F.final);$('slider').value=frames.indexOf(F.final);}
+}
+let cmpState=0,cmpT=null;
+function cmpTick(){clearTimeout(cmpT);if(!tog.cmp){applyTog();if(F.final)show(F.final);return;}
+  document.querySelector('#tg button[data-k=cmp]').classList.add('on');show(cmpState?F.final:F.patent);cmpState^=1;cmpT=setTimeout(cmpTick,1600);}
+$('bLive').onclick=()=>run('live');$('bReplay').onclick=()=>run('replay');
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+"""방열 시트 자유 형상 + 부품 위치 동시 최적화 (adjoint 미분, Adam). 정밀 판정은 이진화한 시트로 다시 계산.
+목적: 머리를 마주 보는 표면 최고 온도(p-norm) 최소, 제약: 배터리(60) ≤ 45 °C (가정), 구리 질량 = 특허 구조와 같게."""
+import numpy as np, scipy.sparse as sp
+from pypardiso import factorized
+from . import model as MD, parts as PT
+
+P_NORM, P_SIMP = 16.0, 3.0
+T_BATT = 45.0
+CU_G = 0.40                   # 시트 구리 질량 (가정) — 특허 구조와 최적 구조 모두 같게
+MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심)
+
+def pnorm(T, p):
+    m = T.max(); w = np.exp(p*np.log(np.maximum(T, 1e-9)/m))
+    s = w.sum(); val = m*s**(1/p)/len(T)**(1/p)
+    return val, (val/s)*w/np.maximum(T, 1e-9)   # 값, dval/dT
+
+class Problem:
+    def __init__(self, M):
+        self.M = M
+        Yw = M.Yo[M.wcell]; Xw = M.Xo[M.wcell]; Zw = M.Zo[M.wcell]
+        self.Yw, self.Xw, self.Zw = Yw, Xw, Zw
+        # 밀도 필터 (반지름 1.6 mm)
+        from scipy.spatial import cKDTree
+        P = np.stack([Xw, Yw, Zw], 1); tr = cKDTree(P)
+        pairs = tr.query_pairs(1.6*M.h, output_type='ndarray')
+        n = len(P); r = 1.6*M.h
+        d = np.linalg.norm(P[pairs[:, 0]] - P[pairs[:, 1]], axis=1); w = r - d
+        W = sp.coo_matrix((np.r_[np.full(n, r), w, w], (np.r_[np.arange(n), pairs[:, 0], pairs[:, 1]], np.r_[np.arange(n), pairs[:, 1], pairs[:, 0]])), shape=(n, n)).tocsr()
+        self.W = sp.diags(1/np.asarray(W.sum(1)).ravel()) @ W
+        # 벽 칸의 위치 정보: 머리 쪽 / 바깥 / 위·아래 (화면 설명용)
+        self.dpw = M.dp[M.occ][M.wcell]
+        self.lay = {n: float(np.mean(PT.PARTS[n]['y'])) for n in MOVE}
+        self.cache = {}
+
+    def mats(self, lay):
+        key = tuple(round(lay[n], 2) for n in sorted(lay))
+        if key not in self.cache:
+            if len(self.cache) > 6: self.cache.clear()
+            self.cache[key] = self.M.materials(lay)
+        return self.cache[key]
+
+    def solve(self, lay, rho, t, adj=True):
+        M = self.M
+        k, q, own = self.mats(lay)
+        K = M.assemble(k, M.sheet_g(rho, t, P_SIMP))
+        f = factorized(K)
+        T = MD.T_AMB + f(M.rhs(q))
+        sk = M.contact_cells; bt = np.where(own == 'cell60')[0]
+        Js, dJs = pnorm(T[sk], P_NORM)
+        Jb, dJb = pnorm(T[bt], P_NORM)
+        out = dict(T=T, skin=float(T[sk].max()), skin_p=Js, batt=float(T[bt].max()), batt_p=Jb, cpu=float(T[own == 'cpu'].max()), own=own)
+        if adj:
+            out.update(f=f, dJs=(sk, dJs), dJb=(bt, dJb))
+        return out
+
+    def grad_sheet(self, S, rho, t, wts):
+        """wts: [(가중치, (칸, dJ/dT))] → d/dρ, d/dt."""
+        M = self.M; T = S['T']
+        rhs = np.zeros(M.n)
+        for c, (cells, d) in wts:
+            rhs[cells] += c*d
+        lam = S['f'](rhs)
+        a, b = M.links[M.wl, 0], M.links[M.wl, 1]
+        dg = -(lam[a] - lam[b])*(T[a] - T[b])                  # dJ/dg (벽-벽 연결마다)
+        base = MD.K_CU*t*1e-3*0.5
+        drho = np.zeros(len(rho))
+        r1 = P_SIMP*rho**(P_SIMP - 1)
+        np.add.at(drho, M.wl_a, dg*base*r1[M.wl_a]); np.add.at(drho, M.wl_b, dg*base*r1[M.wl_b])
+        g = M.sheet_g(rho, t, P_SIMP)
+        dt = float((dg*g).sum()/max(t, 1e-9))
+        return drho, dt
+
+def heav(x, beta, eta=0.5):
+    a = np.tanh(beta*eta); b = np.tanh(beta*(x - eta)); c = np.tanh(beta*(1 - eta))
+    return (a + b)/(a + c), beta*(1 - b**2)/(a + c)
+
+def patent_sheet(pb, y0, y1, side=-1, faces=('in', 'out')):
+    """특허 310: 왼쪽 앞 하우징 머리 쪽 벽(312) + 배터리 바깥 벽(318), 직사각형 (위아래 전체 높이)."""
+    m = (np.sign(pb.Xw) == side) & (pb.Yw >= y0) & (pb.Yw <= y1)
+    sel = np.zeros(len(m), bool)
+    if 'in' in faces: sel |= m & (pb.dpw < 0)
+    if 'out' in faces: sel |= m & (pb.dpw > 0)
+    return sel.astype(float)
+
+def t_for_mass(M, rho):
+    return CU_G/max(rho.sum()*M.h**2*MD.CU_DENS, 1e-12)
+
+T_MIN, T_MAX = 0.012, 0.10          # 시트 두께 범위 mm (가정: 구리 박 12 µm ~ 0.1 mm)
+
+def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4):
+    """구리 질량은 늘 CU_G: 두께 t = CU_G / (덮인 면적 × 밀도) — 넓게 깔면 얇아지고 좁게 깔면 두꺼워진다."""
+    pb = Problem(M)
+    lay = dict(lay0 or pb.lay)
+    n = len(M.wcell)
+    x = np.full(n, 0.3) if x0 is None else x0.copy()
+    beta = 1.0
+    m1 = np.zeros(n); v1 = np.zeros(n)
+    lr = 0.05
+    lam_b, mu_b = 0.0, 2.0
+    A_lo, A_hi = CU_G/(T_MAX*M.h**2*MD.CU_DENS), CU_G/(T_MIN*M.h**2*MD.CU_DENS)
+    hist = []
+    for it in range(iters + 1):
+        if it and it % 12 == 0 and beta < 32: beta *= 2
+        rt = pb.W @ x; rho, drh = heav(rt, beta)
+        A = rho.sum(); t = float(np.clip(CU_G/(A*M.h**2*MD.CU_DENS), T_MIN, T_MAX))
+        S = pb.solve(lay, rho, t)
+        mass = M.cu_mass(rho, t)
+        cb = S['batt_p'] - T_BATT
+        rec = dict(it=it, iters=iters, skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), mass=round(mass, 3), t_um=round(t*1e3, 1),
+                   area=round(float(A)*M.h**2), lay={k_: round(v_, 1) for k_, v_ in lay.items()}, beta=beta)
+        hist.append(rec)
+        if on_frame: on_frame(rec, rho, S)
+        if log and (it % 5 == 0 or it == iters): log(rec)
+        if it == iters: break
+        wb = max(0.0, lam_b + mu_b*cb)
+        drho, dt = pb.grad_sheet(S, rho, t, [(1.0, S['dJs']), (wb, S['dJb'])])
+        if A_lo < A < A_hi:
+            drho = drho + dt*(-t/A)                              # 두께가 면적에 따라 바뀜
+        drho = drho + 0.02*(np.maximum(0, A_lo - A) - np.maximum(0, A - A_hi))*(-1)/A_lo  # 두께 한계 밖으로 못 가게
+        gx = pb.W.T @ (drho*drh)
+        m1 = 0.9*m1 + 0.1*gx; v1 = 0.999*v1 + 0.001*gx**2
+        x = np.clip(x - lr*(m1/(1 - 0.9**(it + 1)))/(np.sqrt(v1/(1 - 0.999**(it + 1))) + 1e-12), 0, 1)
+        lam_b = max(0.0, lam_b + mu_b*cb*0.5)
+        if move_every and it % move_every == move_every - 1:
+            J0 = S['skin_p'] + wb*S['batt_p']
+            for nme, (lo, hi) in MOVE.items():
+                y = lay[nme]; d = {}
+                for s_ in (-2.0, 2.0):
+                    L2 = dict(lay); L2[nme] = float(np.clip(y + s_, lo, hi))
+                    if L2[nme] == y: continue
+                    S2 = pb.solve(L2, rho, t, adj=False)
+                    d[s_] = S2['skin_p'] + wb*S2['batt_p']
+                if d:
+                    best = min(d, key=d.get)
+                    if d[best] < J0 - 1e-3:
+                        lay[nme] = float(np.clip(y + best, lo, hi))
+    return dict(x=x, rho=rho, t=t, lay=lay, hist=hist, pb=pb, S=S)
+
+def transfer(Mc, rho_c, Mf):
+    """거친 격자 시트 밀도 → 고운 격자 벽 칸 (가장 가까운 칸), 0/1 로 이진화."""
+    from scipy.spatial import cKDTree
+    Pc = np.stack([Mc.Xo[Mc.wcell], Mc.Yo[Mc.wcell], Mc.Zo[Mc.wcell]], 1)
+    Pf = np.stack([Mf.Xo[Mf.wcell], Mf.Yo[Mf.wcell], Mf.Zo[Mf.wcell]], 1)
+    _, j = cKDTree(Pc).query(Pf)
+    return (rho_c[j] > 0.5).astype(float)
+
+def verify(Mf, lay, rho_f):
+    """정밀 판정: 고운 격자 · 이진 시트 · 같은 구리 질량."""
+    pb = Problem.__new__(Problem); pb.M = Mf; pb.cache = {}
+    t = t_for_mass(Mf, rho_f) if rho_f.sum() > 0 else 0.05
+    S = pb.solve(lay, rho_f, t, adj=False)
+    return dict(skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1), mass=round(Mf.cu_mass(rho_f, t), 3)), S

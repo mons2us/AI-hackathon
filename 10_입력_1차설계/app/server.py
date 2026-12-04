@@ -118,6 +118,11 @@ class Handler(BaseHTTPRequestHandler):
         p = unquote(u.path)
         if p == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
+        if p in ("/layout", "/layout.html"):             # AI 글래스 부품 배치 · 방열 역설계 (특허 입력)
+            return self._file(os.path.join(STATIC, "layout.html"))
+        if p == "/api/layout_assets":                   # 머리 · 특허 형상 · 부품 메시, 특허 정보 (캐시 파일)
+            from formproof_input.glasses_layout import study
+            return self._file(study.ASSET) if os.path.exists(study.ASSET) else self._send(200, study.assets())
         if p in ("/optimize", "/optimize.html"):         # 간이 물리 최적화 화면 (메인 화면과 따로)
             return self._file(os.path.join(STATIC, "optimize.html"))
         if p in ("/", "/index.html"):
@@ -415,6 +420,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if urlparse(self.path).path == "/api/optimize":
             return self._optimize()
+        if urlparse(self.path).path == "/api/layout_run":              # AI 글래스 부품 배치 최적화 (layout.html)
+            return self._layout_run()
         if urlparse(self.path).path == "/api/opt_run":                 # 간이 물리 최적화 실행 (optimize.html)
             return self._opt_run()
         if urlparse(self.path).path == "/api/spec":
@@ -481,6 +488,48 @@ class Handler(BaseHTTPRequestHandler):
                 msg = "스케치나 이미지에서 선을 찾지 못했습니다. 조금 더 진하게 그려 주세요."
             return self._send(400, {"error": msg})
 
+
+    def _layout_run(self):
+        """{mode: 'live' | 'replay'} — live = 지금 실제로 계산 (약 1~2 분), replay = 같은 입력으로 저장한 계산을 다시 보여 줌 (화면에 표시)."""
+        from formproof_input.glasses_layout import study
+        n = int(self.headers.get("Content-Length", 0))
+        req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        memo = os.path.join(os.path.dirname(study.ASSET), f"run_{study.VERSION}.json")
+        mode = "replay" if req.get("mode") == "replay" and os.path.exists(memo) else "live"
+        jid = "lay-" + uuid.uuid4().hex[:8]
+        now = time.time()
+        J = JOBS[jid] = dict(stage="대기 (앞 요청 계산 중)", detail="", t0=now, ts=now, history=[], done=False, error=None, rep=None, frames=[])
+
+        def work():
+            try:
+                if mode == "replay":
+                    with open(memo, encoding="utf-8") as f:
+                        M = json.load(f)
+                    J.update(stage="저장된 계산 재생", ts=time.time())
+                    for e in M["events"]:
+                        J["frames"].append(e)
+                        time.sleep(0.05 if e.get("tag") == "patent_sweep" else 0.18 if e.get("kind") == "frame" else 0.6)
+                    J.update(rep=dict(result=M["result"], mode="replay", saved=M.get("saved")), done=True)
+                    return
+                with LOCK:
+                    J.update(stage="계산 중", ts=time.time())
+                    ev = []
+
+                    def on(e):
+                        ev.append(e); J["frames"].append(e)
+                        if e.get("kind") == "stage":
+                            J.update(stage=e["stage"], detail=e.get("note", ""), ts=time.time())
+                    res = study.run(on)
+                    saved = time.strftime("%Y-%m-%d %H:%M")
+                    with open(memo, "w", encoding="utf-8") as f:
+                        json.dump(dict(result=res, events=ev, saved=saved), f, ensure_ascii=False)
+                J.update(rep=dict(result=res, mode="live", saved=saved), done=True)
+            except Exception as e:                                      # noqa: BLE001
+                traceback.print_exc()
+                J.update(error=f"계산 실패: {e}", done=True)
+
+        threading.Thread(target=work, daemon=True).start()
+        return self._send(200, {"job": jid, "mode": mode})
 
     def _opt_run(self):
         """간이 물리 최적화 시작: {run_id} (이미 만든 초기 설계) 또는 {template} (먼저 초기 설계), iters, vol_frac."""
