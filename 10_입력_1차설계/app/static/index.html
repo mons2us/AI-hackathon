@@ -606,7 +606,7 @@ vec3 hmColor(){
   return m;
 }
 async function setupHeat(rep){
-  V3.small.forEach(s=>{if(s.mat){s.mat.userData.tex.dispose();s.mat.dispose();}s.mat=null;s.key=null;});
+  V3.small.forEach(s=>{if(s.mat&&s.mat!==V3.grayMat&&s.mat.userData.tex){s.mat.userData.tex.dispose();s.mat.dispose();}s.mat=null;s.key=null;});
   const heat=rep.heat, F=heat?heat.fields:{};
   if(heat)await Promise.all(Object.values(F).map(decodeField));
   const keys=FIELD_PRI.filter(k=>F[k]).slice(0,3);
@@ -1101,6 +1101,7 @@ async function finishDim(r){
   $('#dimP')&&($('#dimP').hidden=true);
   const fin=Object.assign({},S.rep,d.final);              // 최적 후보의 형상 · 분포 (정밀 계산 결과 그대로)
   if(S.rep.kind==='product')showProduct(fin);else showMount(fin);
+  dimView(false);
   (d.rows||[]).forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
   drawMetrics();
   $('#optPhase').textContent='';optStage(3);setPhase('최적 설계','정밀 계산');$('#pTitle').textContent='최적 설계 성능';
@@ -1118,6 +1119,15 @@ async function finishDim(r){
   dimPanel(null,d);
   setStep(3);guide('4 물리 최적화 완료',`무게 ${massTxt(d.mass0)} → ${massTxt(d.mass)} · ${nf?'미충족 '+nf+'개':'목표 모두 충족'} · 치수 ${d.vars.length}개를 정밀 계산 ${d.evals}회로 결정`);
 }
+// 치수 최적화 시점: AI 글래스는 옆에서 (다리 앞쪽 높이 · 테 두께 변화가 보이게), 그 밖은 지금 시점 그대로
+function dimView(side){
+  const id=(S.rep&&S.rep.template&&S.rep.template.id)||'';if(!id.startsWith('AG-')||!V3.mount)return;
+  const b=new THREE.Box3().setFromObject(V3.mount),c=b.getCenter(new THREE.Vector3()),L=b.getSize(new THREE.Vector3()).length();
+  V3.cam.fov=25;
+  if(side)V3.cam.position.set(c.x+L*1.9,c.y-L*0.35,c.z+L*0.35);                 // 오른쪽 옆 · 조금 앞 · 조금 위
+  else V3.cam.position.set(c.x+L*1.5,c.y-L*2.3,c.z+L*0.9);                     // 앞 3/4 (전체가 보이게)
+  V3.ctl.target.copy(c);V3.cam.updateProjectionMatrix();V3.ctl.update();fitSmall();
+}
 async function dimOpt(run,targets,jPre){
   S.opt=S.optLast={n:0,queue:[],done:false,res:null,m0:null,dim:true,hist:[],iters:12};hybridSteps(false);updateOpt();updateActs();
   $('#stp1').textContent='① 민감도';$('#stp2').textContent='③ 최적 설계';$('#stpR').hidden=false;$('#stpR').textContent='② 개선 단계';
@@ -1129,6 +1139,11 @@ async function dimOpt(run,targets,jPre){
   if(V3.ghost){V3.scene.remove(V3.ghost);V3.ghost.material.dispose();}
   V3.ghost=new THREE.Mesh(V3.firstGeo,new THREE.MeshBasicMaterial({color:0xffc04d,transparent:true,opacity:0.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
   V3.ghost.position.copy(V3.mount.position);V3.ghost.quaternion.copy(V3.mount.quaternion);V3.ghost.scale.copy(V3.mount.scale);V3.ghost.renderOrder=2;V3.scene.add(V3.ghost);
+  // 분포 창: 후보 계산은 판정값만 보냄 → 탐색 동안 회색 (최적 설계에서 정밀 계산 분포로 채움)
+  V3.small.forEach((s,i)=>{if(!s.key)return;if(s.mat&&s.mat!==V3.grayMat&&s.mat.userData&&s.mat.userData.tex){s.mat.userData.tex.dispose();s.mat.dispose();}
+    s.mat=V3.grayMat||(V3.grayMat=new THREE.MeshStandardMaterial({color:0xc3c8cf,roughness:0.6,metalness:0}));
+    const el=$(SMALL[i]),lb=el.querySelector('.lab'),b=el.querySelector('.leg b');if(lb)lb.textContent=(FIELD[s.key]||s.key)+' · 최적 설계에서 계산';if(b)b.textContent='–';});
+  dimView(true);
   try{
     const j=jPre;
     // 재생: 실시간 계산 프레임은 오는 대로, 저장된 기록(replay)은 1.1 s 간격
