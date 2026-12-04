@@ -1,0 +1,84 @@
+<title>AI 글래스 특허 배치 검증 v1</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1f2328;--mut:#5f6670;--line:#e3e6ea;--acc:#0057ff;--view:#e9edf2;--warn:#e0a100}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--card:#1e2125;--fg:#e8eaed;--mut:#a0a6ad;--line:#30343a;--acc:#6b9bff;--view:#101215;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15171a;--card:#1e2125;--fg:#e8eaed;--mut:#a0a6ad;--line:#30343a;--acc:#6b9bff;--view:#101215;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,"Noto Sans KR",sans-serif;line-height:1.55}
+.wrap{max-width:1100px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:1.3rem;margin:0 0 2px;text-wrap:balance}.sub{color:var(--mut);margin:0 0 14px;font-size:.9rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{font-size:1.02rem;margin:0 0 8px}
+#view{width:100%;height:min(60vh,540px);background:var(--view);border-radius:10px;touch-action:none;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+label{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--mut)}
+.big{font-size:1.15rem;font-weight:600}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.8rem;margin-top:6px}.leg em{width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:4px}
+img{max-width:100%;border-radius:8px;background:#fff}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
+.scroll{overflow-x:auto}
+.note{color:var(--mut);font-size:.84rem;border-left:3px solid var(--warn);padding:6px 12px;margin-top:10px}
+.key{border-left:3px solid var(--acc);padding:8px 12px;margin:0}
+</style>
+<div class="wrap">
+<h1>AI 글래스 — 특허 배치를 물리로 검증하고 개선할 수 있는지 (v1)</h1>
+<p class="sub">입력: 특허 US 12,265,226 (Vuzix, AR 디스플레이 글래스) 부품 · 방열 구조 + 사진에 맞춘 테 CAD · 머리 모형 · 모든 수치는 가정값</p>
+<section>
+<p class="key"><b>결론</b> — 특허 구조는 열 측면에서 이미 좋은 설계입니다. 특허에 없는 시트 치수를 플랫폼이 정하면 42.7 → 38.5 °C. 자유 형상 · 대안 열 경로는 모두 이보다 나쁨. 외형까지 함께 바꾸면 추가로 −0.75 °C 또는 −4 g (작은 개선, 오차 판정 필요).</p>
+</section>
+<section>
+<h2>3D 보기 — 머리에 쓴 상태, 다리 피부 쪽 면 온도</h2>
+<canvas id="view"></canvas>
+<div class="bar" id="cases"></div>
+<div class="bar"><label><input type="checkbox" id="cH" checked> 머리</label><label><input type="checkbox" id="cF" checked> 테</label><label><input type="checkbox" id="cP" checked> 부품</label><label><input type="checkbox" id="cS" checked> 방열판</label><span class="big" id="tmax"></span></div>
+<div class="leg" id="leg"></div>
+<p class="note">드래그로 회전, 휠 · 핀치로 확대. 색 점 = 다리의 머리 쪽 면 온도 (파랑 30 °C → 빨강 43 °C). 구리색 = 방열판. 머리 모형은 단순화(너비 136 mm, 가정)이고 관자놀이~귀 앞 구간이 가볍게 닿는다고 가정(50 W/m²K, 피부 34 °C).</p>
+</section>
+<section><h2>왼쪽 다리 (프로세서 쪽) 온도 지도와 방열판 모양</h2><img src="temps.png" alt="시트 없음, 특허 구조 최적 시트, 자유 형상 방열판의 피부 쪽 면 온도 지도"></section>
+<div class="grid2">
+<section><h2>열 경로 대안 비교 (구리 0.3 g 동일)</h2><img src="alts.png" alt="대안별 피부 쪽 최고 온도 막대 그래프"></section>
+<section><h2>외형까지 함께 (사진 ±20%, 27개 정밀 계산)</h2><img src="exterior.png" alt="총무게 대 피부 쪽 최고 온도 산점도"></section>
+</div>
+<section><h2>해석 방법과 가정</h2><div class="scroll"><table>
+<tr><th>항목</th><th>내용</th></tr>
+<tr><td>특허에서 읽은 것</td><td>왼쪽 다리: 프로세서 · 회로 기판(54 · 62), 배터리(60), 방열 시트 3장 + 단열재(310) / 오른쪽 다리: 프로젝터(70), 기판(64), 터치 패드(72) / 양쪽 뒤: 배터리(50 · 56), 진동 소자 / 오른쪽 테: 카메라 · 조도 센서(12)</td></tr>
+<tr><td>가정 (특허에 수치 없음)</td><td>발열: 프로세서 0.4 W · 프로젝터 0.15 W · 기판 64 0.05 W · 카메라 0.05 W / 구리 400 W/mK, 0.3 g / 아세테이트 0.2 W/mK / 자연대류 10 W/m²K, 25 °C / 머리 접촉 50 W/m²K, 피부 34 °C</td></tr>
+<tr><td>해석</td><td>3D 정상상태 열전도 (0.9 mm 복셀, 약 4만 칸)</td></tr>
+<tr><td>최적화</td><td>adjoint 미분(유한차분 대비 오차 0.5 % 안) + Adam — 부품 위치(연속) · 방열판 자유 형상(밀도장 · 필터 · 0/1 수렴) · 판 두께. 끝난 뒤 단단한 부품 상자 + 0/1 판으로 다시 해석해 판정</td></tr>
+<tr><td>공정 비교 기준</td><td>특허 구조(직사각형 시트, 다리 전체 높이)를 유지하고 범위 · 두께를 같은 구리 무게에서 최선으로 맞춘 값 = 38.5 °C</td></tr>
+<tr><td>한계</td><td>정상상태(연속 사용) 기준 · 부품은 상자 · 외형 개선 0.75 °C 는 격자 오차와 비슷한 크기일 수 있음 (세밀한 격자 재계산 필요) · 외형 변경 시 조이는 힘 · 응력 판정은 미포함</td></tr>
+</table></div></section>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const cv=document.getElementById('view'),rd=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});rd.setPixelRatio(Math.min(devicePixelRatio,2));
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,2,1,5000);cam.position.set(-330,140,170);
+const ct=new THREE.OrbitControls(cam,cv);ct.target.set(0,0,-70);ct.update();
+sc.add(new THREE.AmbientLight(0xffffff,.7));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(-200,300,200);sc.add(dl);
+const P3=(x,y,z)=>new THREE.Vector3(x,z,-y);
+function mesh(V,F,mat){const g=new THREE.BufferGeometry(),a=new Float32Array(V.length);for(let i=0;i<V.length;i+=3){a[i]=V[i];a[i+1]=V[i+2];a[i+2]=-V[i+1]}g.setAttribute('position',new THREE.BufferAttribute(a,3));g.setIndex(F);g.computeVertexNormals();return new THREE.Mesh(g,mat)}
+function tcol(t){const u=Math.max(0,Math.min(1,(t-30)/13));const c=new THREE.Color();c.setHSL(.66*(1-u),.9,.5);return c}
+let D,head,frame,parts=new THREE.Group(),pts,sheet,cur=1;sc.add(parts);
+function show(i){cur=i;if(pts)sc.remove(pts);if(sheet)sc.remove(sheet);const c=D.cases[i];
+  let n=c.skin.length/4,pos=new Float32Array(n*3),col=new Float32Array(n*3);
+  for(let k=0;k<n;k++){const x=c.skin[4*k],y=c.skin[4*k+1],z=c.skin[4*k+2],cc=tcol(c.skin[4*k+3]);pos[3*k]=x-Math.sign(x)*.6;pos[3*k+1]=z;pos[3*k+2]=-y;col[3*k]=cc.r;col[3*k+1]=cc.g;col[3*k+2]=cc.b}
+  let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  pts=new THREE.Points(g,new THREE.PointsMaterial({size:1.6,vertexColors:true}));sc.add(pts);
+  n=c.sheet.length/3;pos=new Float32Array(n*3);for(let k=0;k<n;k++){pos[3*k]=c.sheet[3*k]+.3;pos[3*k+1]=c.sheet[3*k+2];pos[3*k+2]=-c.sheet[3*k+1]}
+  g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));sheet=new THREE.Points(g,new THREE.PointsMaterial({size:1.1,color:0xb87333}));sheet.visible=document.getElementById('cS').checked;sc.add(sheet);
+  document.getElementById('tmax').textContent='피부 쪽 최고 '+c.Tmax.toFixed(1)+' °C';
+  document.querySelectorAll('#cases button').forEach((b,j)=>b.className=j===i?'on':'')}
+fetch('data.json').then(r=>r.json()).then(d=>{D=d;
+  head=mesh(d.HV,d.HF,new THREE.MeshLambertMaterial({color:0xe8c4a8,transparent:true,opacity:.55,depthWrite:false}));sc.add(head);
+  frame=mesh(d.V,d.F,new THREE.MeshLambertMaterial({color:0x8d949e,transparent:true,opacity:.25,depthWrite:false,side:THREE.DoubleSide}));sc.add(frame);
+  d.parts.forEach(p=>{const m=new THREE.Mesh(new THREE.BoxGeometry(p.s[0],p.s[2],p.s[1]),new THREE.MeshLambertMaterial({color:p.c,transparent:p.ko.includes('도파로'),opacity:.5}));m.position.copy(P3(...p.p));parts.add(m)});
+  const seen={};document.getElementById('leg').innerHTML=d.parts.filter(p=>!seen[p.ko]&&(seen[p.ko]=1)).map(p=>`<span><em style="background:${p.c}"></em>${p.ko}</span>`).join('')+'<span><em style="background:#b87333"></em>방열판 (구리)</span>';
+  document.getElementById('cases').innerHTML=d.cases.map((c,i)=>`<button>${c.name}</button>`).join('');
+  document.querySelectorAll('#cases button').forEach((b,i)=>b.onclick=()=>show(i));show(1);loop()});
+['cH','cF','cP','cS'].forEach(id=>document.getElementById(id).onchange=e=>{({cH:head,cF:frame,cP:parts,cS:sheet})[id].visible=e.target.checked});
+function loop(){const w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*rd.getPixelRatio())){rd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}rd.render(sc,cam);requestAnimationFrame(loop)}
+</script>
