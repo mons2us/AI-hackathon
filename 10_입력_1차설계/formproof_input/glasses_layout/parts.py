@@ -27,17 +27,23 @@ def lat_range(p, y):
     if p['lat'] == 'in':
         a = -w + p.get('off', 0.0); return a, a + p['th']
     if p['lat'] == 'out':
-        return w - p['th'], w
+        b = w + min(0.0, p.get('off', 0.0)); return b - p['th'], b
     return -p['th']/2, p['th']/2
 
-def placed(lay):
-    """lay: {name: y_center} — 옮긴 부품 위치 반영한 부품표."""
+def placed(lay, swap=False):
+    """lay: {name: y_center} — 옮긴 부품 위치 반영한 부품표. 높이(z)는 하우징 높이에 비례해 늘이고 줄임.
+    swap=True: 왼쪽 하우징에서 기판(62)과 배터리(60)의 자리를 바꿈 (기판 = 바깥 벽, 배터리 = 머리 쪽 벽)."""
     out = {}
     for n, p in PARTS.items():
         q = dict(p)
         if n in lay:
             L = p['y'][1] - p['y'][0]; q['y'] = (lay[n] - L/2, lay[n] + L/2)
+        zc0, hz0, zc, hz = GM.zmap(0.5*(q['y'][0] + q['y'][1]))
+        q['z'] = tuple(zc + (z - zc0)*hz/hz0 for z in p['z'])
         out[n] = q
+    if swap:
+        out['board']['lat'] = 'out'; out['cpu']['lat'] = 'out'; out['cell60']['lat'] = 'in'
+        out['cpu']['off'] = -PARTS['board']['th']
     b, c = out['board'], PARTS['cpu']        # 프로세서는 기판 위 (기판 앞쪽에서 같은 거리)
     d = c['y'][0] - PARTS['board']['y'][0]
     out['cpu']['y'] = (b['y'][0] + d, b['y'][0] + d + (c['y'][1] - c['y'][0]))

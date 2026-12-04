@@ -122,7 +122,7 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
     <div id="gl"></div><div id="tip"></div>
     <div class="ov"><div><div class="st" id="vst">특허 구조 (입력)</div><div class="nt" id="vnt">왼쪽 다리 = 프로세서 · 배터리 60 · 방열판 310 / 오른쪽 다리 = 프로젝터 70</div></div><span class="tag a" id="vtag" style="display:none">저장된 계산 재생</span></div>
     <canvas class="cbar" id="cbar" width="16" height="210"></canvas>
-    <div class="cbl" style="top:50px" id="cbHi">46 °C</div><div class="cbl" style="top:252px" id="cbLo">25 °C</div>
+    <div class="cbl" style="top:50px" id="cbHi">50 °C</div><div class="cbl" style="top:252px" id="cbLo">25 °C</div>
     <div class="tg" id="tg">
       <button data-k="head" class="on">머리</button><button data-k="xray" class="on">속 보기</button><button data-k="temp" class="on">온도</button><button data-k="cu" class="on">구리 시트</button>
       <button data-k="exp">분해도</button><button data-k="cmp">특허 ↔ 최적 비교</button><button data-v="L">왼쪽</button><button data-v="T">위</button><button data-v="F">앞</button>
@@ -138,8 +138,14 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
       <table id="t4"><tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr></table>
       <div class="log" id="sweep"></div>
     </div>
-    <div class="card" id="c5"><h2><i>5</i>최적화: 미분으로 찾기</h2>
-      <div class="sub">설계 변수: 하우징 안쪽 벽 12,458 칸의 구리 유무 + 기판 · 배터리 60 위치. 구리 질량 0.4 g 고정 (가정)</div>
+    <div class="card" id="c5"><h2><i>5</i>형상 · 배치 탐색 (물리 AI)</h2>
+      <div class="sub">하우징 형상 5 값(길이 · 높이 · 너비 · 앞쪽 머리 간격 · 뒤 배터리 칸, 특허 대비 ±20%) + 기판 · 배터리 60 위치 · 자리 바꿈. 3D 열계산 결과로 학습한 신경망 5 개가 예측</div>
+      <canvas id="scat" width="680" height="300" style="width:100%;height:150px;display:block;background:#111821;border-radius:8px"></canvas>
+      <div class="note" id="aiInfo">—</div>
+      <table id="aiTab" style="margin-top:6px"><tr><th>후보</th><th>예측</th><th>실제 계산</th><th>무게</th></tr></table>
+    </div>
+    <div class="card" id="c6"><h2><i>6</i>미분 최적화 (adjoint)</h2>
+      <div class="sub" id="optSub">고른 형상에서: 하우징 안쪽 벽의 구리 유무 + 기판 · 배터리 60 위치. 구리 질량 0.4 g 고정 (가정)</div>
       <canvas id="curve" width="680" height="340"></canvas>
       <div class="kpi">
         <div><small>머리 쪽 면 최고</small><b class="mono" id="kSkin">—</b></div>
@@ -148,11 +154,11 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
         <div><small>기판 62 · 배터리 60 위치 (y 중심)</small><b class="mono" id="kLay">—</b></div>
       </div>
     </div>
-    <div class="card" id="c6"><h2><i>6</i>정밀 판정 (0.5 mm 격자)</h2>
+    <div class="card" id="c7"><h2><i>7</i>정밀 판정 (0.5 mm 격자)</h2>
       <div class="sub">최적화는 1 mm 격자. 시트를 0/1 로 확정하고 8 배 고운 격자로 다시 계산</div>
       <table id="t6"><tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr></table>
     </div>
-    <div class="card" id="c7"><h2><i>7</i>결과</h2>
+    <div class="card" id="c8"><h2><i>8</i>결과</h2>
       <div id="res" class="sub">계산을 실행하면 여기에 특허 대비 결과가 나옵니다.</div>
     </div>
   </div>
@@ -161,10 +167,10 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
 <div id="zoom"><img alt=""></div>
 <script>
 const $=id=>document.getElementById(id);
-const STEPS=['특허 입력','도면 → 3D','부품표','물리 판정','최적화','정밀 판정','결과'];
+const STEPS=['특허 입력','도면 → 3D','부품표','물리 판정','형상 · 배치 탐색','미분 최적화','정밀 판정','결과'];
 $('steps').innerHTML=STEPS.map((s,i)=>`<span class="step${i==0?' on':''}"><i>${i+1}</i>${s}</span>`).join('');
 function setStep(k){[...$('steps').children].forEach((e,i)=>{e.className='step'+(i<k?' done':i==k?' on':'')});
-  for(let i=1;i<=7;i++){const c=$('c'+i);c.classList.toggle('ok',i-1<k);c.classList.toggle('on',i-1==k);}
+  for(let i=1;i<=8;i++){const c=$('c'+i);if(!c)continue;c.classList.toggle('ok',i-1<k);c.classList.toggle('on',i-1==k);}
   const c=$('c'+(k+1));if(c)c.scrollIntoView({block:'nearest',behavior:'smooth'});}
 function sb(msg,run){$('sbMsg').textContent=msg;$('dot').className='dot'+(run?' run':'');}
 function u8(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
@@ -187,7 +193,7 @@ addEventListener('resize',size);
 const VIEWS={L:[[-390,-50,150],[-30,78,-8]],T:[[-40,85,470],[0,85,0]],F:[[-110,-400,70],[0,55,-8]]};
 function setView(k){const v=VIEWS[k];cam.position.set(...v[0]);ctl.target.set(...v[1]);ctl.update();}
 function geo(m){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(f32(m.v),3));g.setIndex(new THREE.BufferAttribute(u32(m.f),1));g.computeVertexNormals();return g;}
-let A=null,head,frame,lens,frameCol,frameVi,cuMesh,cuPos,moving={},parts=[];
+let A=null,head,frame,lens,frameCol,frameVi,cuMesh,cuPos,moving={},parts=[];const SC=[];let curSc=0,recvSc=0;
 const tog={head:true,xray:true,temp:true,cu:true,cmp:false,exp:false};
 // 부품별 보기 · 분해도: 층별로 위(z)로 띄움 — 겉 껍데기 · 앞 테 부속 맨 위, 구리 시트, 기판 · 프로세서, 아래 배터리 · 프로젝터
 const OBJ={};let expT=0,expGoal=0,solo=null;
@@ -198,7 +204,8 @@ function addPl(o){const l=document.createElement('label');l.innerHTML=`<input ty
   l.lastChild.textContent=o.ko;o.el=l;l.querySelector('input').onchange=e=>{o.on=e.target.checked;solo=null;refreshVis();};
   l.lastChild.onclick=e=>{e.preventDefault();solo=solo===o.key?null:o.key;refreshVis();};$('plist').appendChild(l);}
 function vis(o){return solo?o.key===solo:o.on&&(o.key!=='head'||tog.head)&&(o.key!=='cu'||tog.cu);}
-function placeObj(o){const dz=(LAYER[o.key]||0)*expT;for(const m of o.meshes){m.position.z=dz;m.visible=vis(o);}}
+function mvis(m,o){return vis(o)&&(m.userData.sc==null||m.userData.sc===curSc);}
+function placeObj(o){const dz=(LAYER[o.key]||0)*expT;for(const m of o.meshes){m.position.z=dz;m.visible=mvis(m,o);}}
 function refreshVis(){for(const o of Object.values(OBJ)){placeObj(o);o.el.classList.toggle('solo',solo===o.key);o.el.querySelector('input').checked=o.on;}
   if(head)head.visible=vis(OBJ.head)&&expT<0.05;}
 function setExp(on){tog.exp=on;expGoal=on?1:0;$('pExp').textContent=on?'분해도 끄기':'분해도 켜기';
@@ -219,36 +226,43 @@ async function init(){
   $('ptab').innerHTML+=A.part_table.map(p=>`<tr><td>${p.ko}${p.move?' <span class="tag b">이동</span>':''}</td><td class="l">${p.side} ${p.y[0]|0}–${p.y[1]|0}</td><td class="mono">${p.g}</td><td class="mono">${p.W||'–'}</td></tr>`).join('');
   head=new THREE.Mesh(geo(A.head),new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:.75}));scene.add(head);reg('head','마네킹 머리','#d8c3a8',head);
   const fg=geo(A.frame);frameCol=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(frameCol,3));
-  frameVi=u32(A.frame_vi);frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);reg('frame','하우징 · 앞 테 (껍데기)','#2b2f36',frame);
+  frameVi=u32(A.frame_vi);SC[0]={geo:fg,col:frameCol,vi:frameVi};frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);reg('frame','하우징 · 앞 테 (껍데기)','#2b2f36',frame);
   lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);reg('lens','렌즈 (84 · 78)','#a9c8e8',lens);
-  for(const p of A.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));if(wg)m.renderOrder=4;scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
+  for(const p of A.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));if(wg)m.renderOrder=4;m.userData.sc=0;scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
   cuPos=f32(A.wall);const n=A.n_wall,bg=new THREE.BoxGeometry(A.h*.98,A.h*.98,A.h*.98);
-  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
+  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);cuMesh.userData.sc=0;SC[0].cu=cuMesh;SC[0].pos=cuPos;SC[0].n=n;reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
   setRho(null);size();setView('L');
   (function loop(){requestAnimationFrame(loop);if(Math.abs(expT-expGoal)>1e-3){expT+=(expGoal-expT)*0.12;if(Math.abs(expT-expGoal)<2e-3)expT=expGoal;refreshVis();}ctl.update();R.render(scene,cam);})();
   sb('준비 · 입력 3 단계는 바로 확인 가능. 오른쪽 위 버튼으로 계산 시작',false);
   if(EMB){setTimeout(size,50);}
 }
 const M4=new THREE.Matrix4();
-function setRho(r){const n=A.n_wall;for(let i=0;i<n;i++){const s=r?r[i]/255:0;const k=s>0.12?Math.min(1,.35+.65*s):0;
+function setRho(r){const n=SC[curSc].n;for(let i=0;i<n;i++){const s=r?r[i]/255:0;const k=s>0.12?Math.min(1,.35+.65*s):0;
   M4.makeScale(k,k,k);M4.setPosition(cuPos[3*i],cuPos[3*i+1],cuPos[3*i+2]);cuMesh.setMatrixAt(i,M4);}cuMesh.instanceMatrix.needsUpdate=true;}
+function addScene(e){const k=SC.length;const fg=geo(e.frame),col=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const pos=f32(e.wall),bg=new THREE.BoxGeometry(e.h*.98,e.h*.98,e.h*.98);
+  const cu=new THREE.InstancedMesh(bg,cuMesh.material,e.n_wall);cu.renderOrder=1;cu.userData.sc=k;scene.add(cu);OBJ.cu.meshes.push(cu);
+  for(const p of e.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));
+    if(wg)m.renderOrder=4;m.userData.sc=k;scene.add(m);if(OBJ[p.name]){OBJ[p.name].meshes.push(m);m.userData.key=p.name;}else reg(p.name,p.ko,p.color,m);}
+  SC.push({geo:fg,col,vi:u32(e.frame_vi),cu,pos,n:e.n_wall,shape:e.shape,swap:e.swap});return k;}
+function setScene(k){if(k===curSc||!SC[k])return;curSc=k;frame.geometry=SC[k].geo;frameCol=SC[k].col;frameVi=SC[k].vi;cuMesh=SC[k].cu;cuPos=SC[k].pos;refreshVis();}
 function setTemp(t){const n=frameVi.length;for(let i=0;i<n;i++){let c;if(t&&tog.temp)c=cmap(t[frameVi[i]]/255);else c=[.17,.19,.22];frameCol[3*i]=c[0];frameCol[3*i+1]=c[1];frameCol[3*i+2]=c[2];}
   frame.geometry.attributes.color.needsUpdate=true;}
 function setMoving(list){if(!list)return;for(const p of list){if(moving[p.name]){scene.remove(moving[p.name]);moving[p.name].geometry.dispose();}
   const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.45,metalness:p.name==='cell60'?.5:.1}));moving[p.name]=m;scene.add(m);reg(p.name,p.ko+' · 이동',p.color,m);}}
 // ---------- 프레임
 let frames=[],F={},cur=null,live=false,lastParts=null;
-function show(fr,keep){cur=fr;const r=fr.rho?u8(fr.rho):null;setRho(r);setTemp(fr.T?u8(fr.T):null);
+function show(fr,keep){cur=fr;setScene(fr.sc||0);const r=fr.rho?u8(fr.rho):null;setRho(r);setTemp(fr.T?u8(fr.T):null);
   if(fr.parts){lastParts=fr.parts;}const ps=fr.parts||fr._parts;if(ps)setMoving(ps);
-  const L={none:'시트 없음 · 특허 배치',patent_sweep:'특허 구조 범위 훑기',patent:'특허 구조 (공정 기준)',opt:'최적화 진행',final:'최적 (0/1 시트)'};
+  const L={none:'시트 없음 · 특허 배치',patent_sweep:'특허 구조 범위 훑기',patent:'특허 구조 (공정 기준)',opt:'미분 최적화 진행',final:'최적 (형상 + 배치 + 시트)'};
   $('vst').textContent=(L[fr.tag]||fr.tag)+(fr.tag==='opt'?` ${fr.rec.it} / ${fr.rec.iters}`:'');
   $('vnt').textContent=`머리 쪽 면 ${fr.rec.skin.toFixed(2)} °C · 배터리 60 ${fr.rec.batt.toFixed(2)} °C`+(fr.rec.t_um?` · 구리 ${fr.rec.t_um} µm`:'')+(fr.rec.label?` · ${fr.rec.label}`:'');}
-function addFrame(e){e._parts=e.parts||lastParts;if(e.parts)lastParts=e.parts;frames.push(e);const s=$('slider');s.max=frames.length-1;s.disabled=false;
+function addFrame(e){e.sc=recvSc;e._parts=e.parts||lastParts;if(e.parts)lastParts=e.parts;frames.push(e);const s=$('slider');s.max=frames.length-1;s.disabled=false;
   if(+s.value>=frames.length-2||live){s.value=frames.length-1;show(e);$('sltxt').textContent=`프레임 ${frames.length} 개`;}
   if(e.tag==='none'){F.none=e;row4('시트 없음',e.rec);setStep(3);}
   if(e.tag==='patent_sweep'){const d=document.createElement('div');d.textContent=`${e.rec.i}. ${e.rec.label}: ${e.rec.skin.toFixed(2)} °C`;$('sweep').prepend(d);}
   if(e.tag==='patent'){F.patent=e;row4('특허 구조 (가장 좋은 범위)',e.rec,true);}
-  if(e.tag==='opt'){if(e.rec.it===0)setStep(4);H.push(e.rec);drawCurve();kpi(e.rec);}
+  if(e.tag==='opt'){if(e.rec.it===0)setStep(5);H.push(e.rec);drawCurve();kpi(e.rec);}
   if(e.tag==='final'){F.final=e;}}
 $('slider').oninput=e=>{const fr=frames[+e.target.value];if(fr){show(fr);$('sltxt').textContent=`${+e.target.value+1} / ${frames.length}`;}};
 function row4(name,r,b){$('t4').innerHTML+=`<tr><td>${b?'<b>'+name+'</b>':name}</td><td class="mono">${r.skin.toFixed(2)}</td><td class="mono">${r.batt.toFixed(2)}</td></tr>`;}
@@ -256,7 +270,7 @@ function kpi(r){$('kSkin').textContent=r.skin.toFixed(2)+' °C';$('kBatt').textC
   $('kCu').textContent=`${r.t_um} µm · ${(r.area/100).toFixed(0)} cm²`;$('kLay').textContent=`${r.lay.board} · ${r.lay.cell60}`;}
 let H=[];
 function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.height;g.clearRect(0,0,W,Hh);
-  const lo=36,hi=46,X=i=>50+(W-70)*i/Math.max(1,(H[0]?H[0].iters:72)),Y=v=>Hh-34-(Hh-50)*(v-lo)/(hi-lo);
+  const lo=34,hi=48,X=i=>50+(W-70)*i/Math.max(1,(H[0]?H[0].iters:72)),Y=v=>Hh-34-(Hh-50)*(v-lo)/(hi-lo);
   g.strokeStyle='#273244';g.fillStyle='#6b778a';g.font='20px sans-serif';
   for(let v=lo;v<=hi;v+=2){g.beginPath();g.moveTo(50,Y(v));g.lineTo(W-14,Y(v));g.stroke();g.fillText(v,8,Y(v)+7);}
   g.fillText('반복',W-60,Hh-6);
@@ -265,12 +279,34 @@ function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.heig
   const line=(k,col)=>{g.strokeStyle=col;g.lineWidth=3;g.beginPath();H.forEach((r,i)=>{i?g.lineTo(X(r.it),Y(r[k])):g.moveTo(X(r.it),Y(r[k]))});g.stroke();};
   line('batt','#8fb3ff');line('skin','#2bd197');
   g.fillStyle='#2bd197';g.fillText('머리 쪽 면',60,24);g.fillStyle='#8fb3ff';g.fillText('배터리 60',190,24);}
+// ---------- 물리 AI (형상 · 배치 탐색)
+let AI={pts:null,test:null,checks:[]};
+function aiEvent(e){
+  if(e.kind==='ai_data'){AI.pts=e.pts;AI.patent=e.patent;$('aiInfo').textContent=e.src;setStep(4);drawScat();}
+  if(e.kind==='ai_model'){AI.test=e.test;const t=e.test;$('aiInfo').textContent=`${$('aiInfo').textContent} · 신경망 ${e.models} 개 학습 ${e.seconds} s · 처음 보는 ${t.n_test} 개 검증: 머리 쪽 면 오차 평균 ${t.mae[0].toFixed(2)} °C (R² ${t.r2[0].toFixed(2)}), 배터리 ${t.mae[1].toFixed(2)} °C (R² ${t.r2[1].toFixed(2)}), 무게 ${t.mae[2].toFixed(2)} g`;}
+  if(e.kind==='ai_search'){$('aiInfo').textContent+=` · 후보 ${e.n.toLocaleString()} 개를 ${e.seconds} s 에 예측, 조건(무게 ≤ 특허 · 배터리 ≤ 한도) 충족 ${e.n_ok.toLocaleString()} 개 → 상위 ${e.picks.length} 개 실제 계산`;}
+  if(e.kind==='ai_check'){AI.checks.push(e);$('aiTab').innerHTML+=`<tr><td>${e.i+1}${e.x.swap?' <span class="tag b">자리 바꿈</span>':''}</td><td class="mono">${e.pred.skin.toFixed(1)}</td><td class="mono"><b>${e.real.skin.toFixed(1)}</b> °C</td><td class="mono">${e.real.mass.toFixed(1)} g</td></tr>`;drawScat();}
+  if(e.kind==='scene'){recvSc=addScene(e);const sh=e.shape;
+    $('optSub').textContent=`고른 형상: 하우징 길이 ${(68*sh.len).toFixed(0)} mm · 높이 ${(20*sh.h).toFixed(1)} mm · 너비 ${(8.5*sh.w).toFixed(1)} mm · 앞쪽 머리 간격 +${sh.gap.toFixed(1)} mm · 뒤 칸 ${(19*sh.pod).toFixed(1)} mm${e.swap?' · 기판 ↔ 배터리 60 자리 바꿈':''}. 구리 0.4 g 고정 (가정)`;}
+}
+function drawScat(){const c=$('scat');if(!c)return;const g=c.getContext('2d'),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  g.font='20px sans-serif';g.fillStyle='#6b778a';
+  if(!AI.pts){g.fillText('학습 데이터가 여기에 나옵니다 (가로 = 무게, 세로 = 머리 쪽 면 온도)',20,H/2);return;}
+  const xs=AI.pts.map(p=>p[1]),ys=AI.pts.map(p=>p[0]);const x0=Math.min(...xs)-.3,x1=Math.max(...xs)+.3,y0=Math.min(...ys)-.5,y1=Math.max(...ys)+.5;
+  const X=v=>56+(W-70)*(v-x0)/(x1-x0),Y=v=>H-34-(H-50)*(v-y0)/(y1-y0);
+  g.strokeStyle='#273244';for(let v=Math.ceil(y0);v<=y1;v+=2){g.beginPath();g.moveTo(56,Y(v));g.lineTo(W-14,Y(v));g.stroke();g.fillText(v+'°',6,Y(v)+7);}
+  g.fillText('무게 g →',W-110,H-6);g.fillText(x0.toFixed(0),56,H-6);
+  for(const p of AI.pts){g.fillStyle=p[3]?'rgba(143,179,255,.55)':'rgba(43,209,151,.45)';g.fillRect(X(p[1])-2.5,Y(p[0])-2.5,5,5);}
+  if(AI.patent){const [ty,tx]=AI.patent;g.strokeStyle='#ffc04d';g.lineWidth=2;g.setLineDash([8,6]);g.beginPath();g.moveTo(X(tx),16);g.lineTo(X(tx),H-34);g.stroke();g.setLineDash([]);
+    g.fillStyle='#ffc04d';g.beginPath();g.arc(X(tx),Y(ty),7,0,7);g.fill();g.fillText('특허',X(tx)+10,Y(ty)-8);}
+  for(const c2 of AI.checks){g.strokeStyle='#ff6b78';g.lineWidth=3;g.beginPath();g.arc(X(c2.real.mass),Y(c2.real.skin),8,0,7);g.stroke();}
+  g.fillStyle='rgba(43,209,151,.9)';g.fillText('■ 특허 자리',60,24);g.fillStyle='rgba(143,179,255,.9)';g.fillText('■ 기판 ↔ 배터리 바꿈',200,24);g.fillStyle='#ff6b78';g.fillText('○ AI 후보 (실제 계산)',430,24);}
 // ---------- 실행
 const EMB=/[?&]embed=1/.test(location.search);let PARAMS={};
 function tell(m){if(EMB&&parent!==window)parent.postMessage(Object.assign({fp:1},m),'*');}
 async function run(mode){
   const btns=['bLive','bReplay','eOpt','eRep'];btns.forEach(i=>$(i).disabled=true);
-  frames=[];F={};lastParts=null;H=[];$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
+  frames=[];F={};lastParts=null;H=[];recvSc=0;setScene(0);AI={pts:null,test:null,checks:[]};$('aiTab').innerHTML='<tr><th>후보</th><th>예측</th><th>실제 계산</th><th>무게</th></tr>';$('aiInfo').textContent='—';drawScat();$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
   $('t6').innerHTML='<tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr>';$('res').textContent='계산 중…';drawCurve();
   setStep(1);tell({step:mode==='initial'?2:3,busy:true});
   const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,params:PARAMS})})).json();
@@ -281,8 +317,8 @@ async function run(mode){
     const j=await (await fetch(`/api/job?id=${r.job}&since=${since}`)).json();
     if(j.error){sb('오류: '+j.error,false);break;}
     for(const e of j.frames||[]){since++;
-      if(e.kind==='stage'){const k={'3d':2,opt:4,verify:5}[e.stage];if(k!==undefined)setStep(k);sb(e.note,true);}
-      else addFrame(e);}
+      if(e.kind==='stage'){const k={'3d':2,ai:4,opt:5,verify:6}[e.stage];if(k!==undefined)setStep(k);sb(e.note,true);}
+      else if(e.kind==='frame')addFrame(e);else aiEvent(e);}
     if(j.done&&j.result){if(j.result.result&&j.result.result.initial)finishInitial(j.result);else finish(j.result);break;}
     await new Promise(z=>setTimeout(z,(j.frames||[]).length?60:300));
   }
@@ -293,21 +329,30 @@ function finishInitial(rep){const R0=rep.result;HAS_MEMO=!!rep.has_memo;
   $('res').innerHTML=`특허 구조 그대로: 머리 쪽 면 <b>${R0.patent.skin.toFixed(1)} °C</b> · 배터리 60 ${R0.patent.batt.toFixed(1)} °C (구리 ${R0.params.cu_g} g). 물리 기반 최적화를 실행하면 같은 구리 양에서 더 좋은 배치를 찾습니다.`;
   $('eNote').textContent=`초기 설계 계산 ${R0.elapsed_s} s · 다음: 물리 기반 최적화 (실시간 약 1~2 분)`+(HAS_MEMO?' · 같은 사양 저장본 있음':'');
   setStep(3);sb('초기 설계 완료',false);if(F.patent)show(F.patent);tell({step:2,done:true,patent:R0.patent});}
-function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine;
-  if(fi){$('t6').innerHTML+=[['시트 없음',R0.none.skin,fi.none.skin],['특허 구조',p.skin,fi.patent.skin],['최적',o.skin,fi.opt.skin]].map(r=>`<tr><td>${r[0]}</td><td class="mono">${r[1].toFixed(2)}</td><td class="mono"><b>${r[2].toFixed(2)}</b></td></tr>`).join('')+
-    `<tr><td class="l" colspan=3>격자 ${fi.cells.toLocaleString()} 칸 · 배터리 60: 특허 ${fi.patent.batt.toFixed(1)} → 최적 ${fi.opt.batt.toFixed(1)} °C</td></tr>`;}
-  const d=fi?fi.patent.skin-fi.opt.skin:p.skin-o.skin;
-  const left=R0.sheet_where.filter(w=>w.cells>0).map(w=>`${w.side} ${w.face} ${w.cells}칸`).join(' · ');
-  $('res').innerHTML=`<div class="big">${(fi?fi.patent.skin:p.skin).toFixed(1)} → <span style="color:var(--green)">${(fi?fi.opt.skin:o.skin).toFixed(1)} °C</span></div>
-   <div>머리 쪽 면 최고 온도 <b>${d.toFixed(1)} °C 낮음</b> (특허 구조 대비, 구리 ${R0.cu_g} g 같게, 정밀 판정 기준)</div>
-   <table style="margin-top:8px"><tr><th>무엇을 바꿨나</th><th>머리 쪽 면</th></tr>
-   <tr><td>특허 구조 그대로</td><td class="mono">${p.skin.toFixed(2)}</td></tr>
-   <tr><td>기판 62 ${R0.opt.lay.board} · 배터리 60 ${R0.opt.lay.cell60} 로 옮김 (시트는 특허 모양)</td><td class="mono">${R0.only_layout.skin.toFixed(2)}</td></tr>
-   <tr><td>옮김 + 시트 모양 최적화</td><td class="mono"><b>${o.skin.toFixed(2)}</b></td></tr></table>
-   <div class="note">기판을 앞쪽(머리와 떨어진 곳)으로 옮긴 효과가 가장 큼. 구리는 ${left}. 특허 배치 기판 위치 48 · 배터리 40 (y 중심, mm).</div>
-   <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열(프로세서 0.4 W · 프로젝터 0.15 W · 기판 64 0.05 W · 카메라 0.05 W), 재료 열전도율, 머리 쪽 열교환, 구리 0.4 g. 특허에는 수치가 없음.</div>
+function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine||{},ss=R0.same_shape,op=R0.opt;
+  const fv=k=>fi[k]?fi[k].skin.toFixed(2):'–';
+  if(fi.opt){$('t6').innerHTML+=[['시트 없음 (특허 구조)',R0.none.skin,'none'],['특허 구조',p.skin,'patent'],['형상 그대로 · 배치 + 시트 최적',ss.skin,'same_shape'],['형상 + 배치 + 시트 최적',o.skin,'opt']]
+     .map(r=>`<tr><td>${r[0]}</td><td class="mono">${r[1].toFixed(2)}</td><td class="mono"><b>${fv(r[2])}</b></td></tr>`).join('')+
+    `<tr><td class="l" colspan=3>격자 ${fi.cells.toLocaleString()} 칸 (특허 형상 기준) · 배터리 60: 특허 ${fi.patent.batt.toFixed(1)} → 최적 ${fi.opt.batt.toFixed(1)} °C · 프로세서 ${fi.patent.cpu.toFixed(1)} → ${fi.opt.cpu.toFixed(1)} °C</td></tr>`;}
+  const P0=fi.patent?fi.patent.skin:p.skin,P1=fi.opt?fi.opt.skin:o.skin,d=P0-P1,sh=op.shape;
+  const pct=(v,b)=>`${v>=b?'+':''}${((v/b-1)*100).toFixed(0)}%`;
+  $('res').innerHTML=`<div class="big">${P0.toFixed(1)} → <span style="color:var(--green)">${P1.toFixed(1)} °C</span></div>
+   <div>머리 쪽 면 최고 온도 <b>${d.toFixed(1)} °C 낮음</b> (특허 구조 대비, 구리 ${R0.cu_g} g 같게, 무게 ${p.mass} → ${op.mass} g, 정밀 판정 기준)</div>
+   <table style="margin-top:8px"><tr><th>단계</th><th>머리 쪽 면 (0.5 mm)</th></tr>
+   <tr><td>특허 구조 그대로</td><td class="mono">${fv('patent')}</td></tr>
+   <tr><td>형상 그대로, 배치 + 시트만 미분 최적화</td><td class="mono">${fv('same_shape')}</td></tr>
+   <tr><td>물리 AI 가 고른 형상 · 배치 + 미분 최적화</td><td class="mono"><b>${fv('opt')}</b></td></tr></table>
+   <table style="margin-top:8px"><tr><th>형상</th><th>특허</th><th>최적</th></tr>
+   <tr><td>앞 하우징 길이</td><td class="mono">68 mm</td><td class="mono">${(68*sh.len).toFixed(0)} mm (${pct(sh.len,1)})</td></tr>
+   <tr><td>하우징 높이</td><td class="mono">20 mm</td><td class="mono">${(20*sh.h).toFixed(1)} mm (${pct(sh.h,1)})</td></tr>
+   <tr><td>하우징 너비</td><td class="mono">8.5 mm</td><td class="mono">${(8.5*sh.w).toFixed(1)} mm</td></tr>
+   <tr><td>앞쪽 머리 간격</td><td class="mono">0</td><td class="mono">+${sh.gap.toFixed(1)} mm</td></tr>
+   <tr><td>뒤 배터리 칸 높이</td><td class="mono">19 mm</td><td class="mono">${(19*sh.pod).toFixed(1)} mm (${pct(sh.pod,1)})</td></tr>
+   <tr><td>기판 62 · 배터리 60</td><td class="l">머리 쪽 기판 · 바깥 배터리 (y 48 · 40)</td><td class="l">${op.swap?'머리 쪽 배터리 · 바깥 기판':'그대로'} (y ${op.lay.board.toFixed(0)} · ${op.lay.cell60.toFixed(0)})</td></tr></table>
+   <div class="note">하우징을 높게 · 앞쪽을 머리에서 띄우고(표면적 · 간격), 뒤 배터리 칸을 줄여 무게를 맞춤. 기판을 바깥 벽에, 배터리를 머리 쪽에 둬 프로세서 열이 머리에서 먼 쪽으로 빠짐 (대신 프로세서 온도는 ${fi.patent?fi.patent.cpu.toFixed(0):''} → ${fi.opt?fi.opt.cpu.toFixed(0):''} °C).</div>
+   <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열, 재료 열전도율, 머리 쪽 열교환, 부품 사이 0.3 mm 공기층, 구리 0.4 g, 형상 범위 ±20%. 특허에는 수치가 없음. 무게는 형상 비교용 모델 값 (실제 제품 약 90 g).</div>
    <div class="note">${rep.mode==='replay'?'저장된 계산 재생 ('+(rep.saved||'')+' 계산)':'방금 이 컴퓨터에서 계산'} · 걸린 시간 ${R0.elapsed_s} s</div>`;
-  setStep(6);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);tell({step:3,done:true,delta:d});
+  setStep(7);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);tell({step:3,done:true,delta:d});
   if(F.final){show(F.final);$('slider').value=frames.indexOf(F.final);}
 }
 let cmpState=0,cmpT=null;

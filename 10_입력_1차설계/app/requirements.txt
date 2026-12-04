@@ -1,6 +1,7 @@
 numpy
 scipy
 scikit-image
+scikit-learn        # AI 글래스 물리 AI (신경망 앙상블)
 matplotlib
 pillow
 cadquery

@@ -11,27 +11,47 @@ WALL = 1.0                     # 하우징 벽 두께 (가정)
 TOP = 14.0                     # 다리 윗면 z
 FRONT_W = 76.5                 # 앞 테 반폭
 
-# 다리 경로 (y: 중심 x, 반폭, 아랫면 z) — 착용 상태
-_Y = np.array([4.0, 72.0, 80.0, 86.0, 100.0, 118.0, 124.0, 132.0, 150.0, 165.0, 178.0])
-_HW = np.array([4.25, 4.25, 3.6, 3.1, 3.0, 3.0, 2.9, 2.85, 2.8, 2.8, 2.8])
-_ZB = np.array([-6.0, -6.0, 0.0, 7.5, 7.5, 7.5, 2.0, -5.0, -5.0, -5.0, -4.0])
+# 다리 경로 (y: 중심 x, 반폭, 아랫면 z) — 착용 상태. 형상 값(set_shape)으로 바뀜, 기본 = 특허 도면 비율
+SHAPE0 = dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0)
+SHAPE_RANGE = dict(len=(0.8, 1.2), h=(0.8, 1.2), w=(1.0, 1.2), gap=(-1.5, 4.0), pod=(0.8, 1.2))   # 너비는 부품(기판 · 프로세서 · 배터리 + 단열 틈)이 들어가야 해 특허 이상
+SHAPE_KO = dict(len='앞 하우징 길이', h='하우징 높이', w='하우징 너비', gap='앞쪽 머리 간격', pod='뒤 배터리 칸 높이')
 def _head_x(y, z=8.0):
     xs = np.arange(30, 90, 0.1)
     d = HD.sdf(np.stack([xs, np.full_like(xs, y), np.full_like(xs, z)], -1))
     return xs[np.argmax(d > 0)]
-def _path():
+_HX = {}
+def _hx(y):
+    k = round(float(y), 3)
+    if k not in _HX:
+        _HX[k] = max(_head_x(y, 10.0), _head_x(y, 0.0) if y > 128 else 0) + 0.4   # 머리 곡면에서 0.4 mm
+    return _HX[k]
+def set_shape(sh=None):
+    """sh: len · h · w (배율), gap (mm, 앞쪽 끝을 머리에서 더 띄움), pod (배율)."""
+    global _Y, _HW, _ZB, _XC, SHAPE, Y_E
+    p = dict(SHAPE0); p.update(sh or {}); SHAPE = p
+    ye = 4.0 + 68.0*p['len']; Y_E = ye
+    hw = 4.25*p['w']; zb = TOP - 20.0*p['h']; zp = TOP - 19.0*p['pod']
+    _Y = np.array([4.0, ye, ye + 8, ye + 14, max(100.0, ye + 15), 118.0, 124.0, 132.0, 150.0, 165.0, 178.0])
+    _HW = np.array([hw, hw, min(3.6, hw), 3.1, 3.0, 3.0, 2.9, 2.85, 2.8, 2.8, 2.8])
+    _ZB = np.array([zb, zb, min(0.0, zb + 6), 7.5, 7.5, 7.5, 2.0, zp, zp, zp, zp + 1])
     xin = np.empty_like(_Y)
     for i, y in enumerate(_Y):
-        if y <= 84:
-            xin[i] = 64.0 + (69.7 - 64.0)*(y - 4)/80.0           # 앞 하우징 안쪽 면: 직선 (도면 평면도)
+        if y <= max(84.0, ye):
+            g = p['gap']
+            xin[i] = 64.0 + g + (69.7 - 64.0 - g)*(y - 4)/80.0       # 앞 하우징 안쪽 면: 직선 (도면 평면도), 힌지 쪽 끝은 머리에 닿게 고정
         else:
-            xin[i] = max(_head_x(y, 10.0), _head_x(y, 0.0) if y > 128 else 0) + 0.4   # 머리 곡면에서 0.4 mm
-    return xin + _HW
-_XC = _path()
+            xin[i] = _hx(y)
+    _XC = xin + _HW
+    return p
+set_shape()
+_BASE = (_Y.copy(), _HW.copy(), _ZB.copy())
+def zmap(y):
+    """부품 높이 배치를 형상에 맞춰 늘이고 줄임: (기준 중심, 기준 반높이, 지금 중심, 지금 반높이)."""
+    zb0 = np.interp(y, _BASE[0], _BASE[2]); zb = np.interp(y, _Y, _ZB)
+    return (TOP + zb0)/2, (TOP - zb0)/2, (TOP + zb)/2, (TOP - zb)/2
 Y0, Y1 = 4.0, 178.0
 def path(y):
     xc = np.interp(y, _Y, _XC); hw = np.interp(y, _Y, _HW); zb = np.interp(y, _Y, _ZB)
-    dx = np.gradient(np.interp(np.r_[y - 0.5, y + 0.5] if np.isscalar(y) else y, _Y, _XC)) if np.isscalar(y) else None
     return xc, hw, zb
 def slope(y):
     return (np.interp(y + 0.5, _Y, _XC) - np.interp(y - 0.5, _Y, _XC))

@@ -10,6 +10,7 @@ H_CONV, T_AMB, H_HEAD, T_SKIN = 10.0, 25.0, 50.0, 34.0
 GAP_FAR = 6.0                # 머리와 6 mm 안의 면: 공기층 전도 + 복사로 피부와 열교환 (k_air/간격 + 5, 최대 50 W/m²K)
 CU_DENS = 8.96e-3            # g/mm³
 GAP_CONTACT = 1.5
+R_PART = 0.3e-3/0.03         # 서로 다른 부품이 맞닿는 면: 0.3 mm 공기층 (가정, 특허 316 단열재 자리) — 격자 크기와 무관하게
 
 class _Full:
     """M.X[M.occ] 처럼 쓰던 코드를 그대로 두기 위한 얇은 감싸개 (occ 칸 값만 가짐)."""
@@ -22,29 +23,41 @@ class _Full:
 
 
 class Model:
-    def __init__(self, h=1.0):
-        self.h = h
+    _CACHE = {}
+
+    def __init__(self, h=1.0, swap=False):
+        """현재 형상(geom.set_shape)으로 격자를 만든다. 머리 · 앞 테 · 렌즈는 형상과 무관해 격자 크기별로 저장해 다시 씀."""
+        self.h = h; self.swap = swap
         lo, hi = np.array(GM.BBOX[0]) + h/2, np.array(GM.BBOX[1])
         self.xs = np.arange(lo[0], hi[0], h); self.ys = np.arange(lo[1], hi[1], h); self.zs = np.arange(lo[2], hi[2], h)
         sh = (len(self.xs), len(self.ys), len(self.zs))
-        solid = np.zeros(sh, bool); cav = np.zeros(sh, bool); lens = np.zeros(sh, bool); temple = np.zeros(sh, bool)
-        self.headgap = np.zeros(sh, np.float32); self.dp = np.zeros(sh, np.float32)
-        Yg, Zg = np.meshgrid(self.ys, self.zs, indexing='ij')
+        C = Model._CACHE.get(h)
+        if C is None:
+            C = dict(front=np.zeros(sh, bool), lens=np.zeros(sh, bool), head=np.zeros(sh, np.float32))
+            ch = max(1, int(4e6//(sh[1]*sh[2])))
+            for i in range(0, sh[0], ch):
+                X, Y, Z = np.meshgrid(self.xs[i:i + ch], self.ys, self.zs, indexing='ij')
+                P = np.stack([X, Y, Z], -1)
+                dfr = np.minimum(GM.front_sdf(P), GM.nosepad_sdf(P)); dle = GM.lens_sdf(P)
+                C['front'][i:i + ch] = dfr < 0; C['lens'][i:i + ch] = (dle < 0) & (dfr >= 0)
+                C['head'][i:i + ch] = HD.sdf(P)
+            Model._CACHE[h] = C
+        self.headgap = C['head']
+        solid = C['front'] | C['lens']; cav = np.zeros(sh, bool); temple = np.zeros(sh, bool)
+        self.dp = np.zeros(sh, np.float32)
+        # 다리는 다리 둘레 상자 안에서만 계산 (|x| > 40)
+        ix = np.where(np.abs(self.xs) > 40)[0]
         ch = max(1, int(4e6//(sh[1]*sh[2])))
-        for i in range(0, sh[0], ch):
-            X, Y, Z = np.meshgrid(self.xs[i:i + ch], self.ys, self.zs, indexing='ij')
+        for s0 in range(0, len(ix), ch):
+            ii = ix[s0:s0 + ch]
+            X, Y, Z = np.meshgrid(self.xs[ii], self.ys, self.zs, indexing='ij')
             P = np.stack([X, Y, Z], -1)
-            dfr = np.minimum(GM.front_sdf(P), GM.nosepad_sdf(P)); dle = GM.lens_sdf(P)
             dts = np.minimum(GM.temple_sdf(P, 1), GM.temple_sdf(P, -1))
             dcv = np.minimum(GM.temple_sdf(P, 1, inset=GM.WALL), GM.temple_sdf(P, -1, inset=GM.WALL))
-            solid[i:i + ch] = (np.minimum(dfr, dts) < 0) | (dle < 0)
-            lens[i:i + ch] = (dle < 0) & (dfr >= 0)
-            cav[i:i + ch] = (dcv < 0) & (Y > 9.0)
-            temple[i:i + ch] = dts < 0
-            self.headgap[i:i + ch] = HD.sdf(P)
+            temple[ii] = dts < 0; cav[ii] = (dcv < 0) & (Y > 9.0); solid[ii] |= dts < 0
             xc, hw, zb = GM.path(Y)
-            self.dp[i:i + ch] = (np.abs(X) - xc)/np.sqrt(1 + GM.slope(Y)**2)
-            del P, X
+            self.dp[ii] = (np.abs(X) - xc)/np.sqrt(1 + GM.slope(Y)**2)
+        lens = C['lens'] & ~temple
         self.occ = solid
         o = np.nonzero(solid)
         self.Xo, self.Yo, self.Zo = self.xs[o[0]], self.ys[o[1]], self.zs[o[2]]
@@ -101,7 +114,7 @@ class Model:
 
     def materials(self, lay=None, parts=None):
         """칸별 열전도율 · 발열 (W). lay = {부품: y 중심}."""
-        parts = parts or PT.placed(lay or {})
+        parts = parts or PT.placed(lay or {}, swap=self.swap)
         k = np.zeros(self.n); kind = self.kind[self.occ]
         k[kind == 1] = K_SHELL; k[kind == 2] = K_AIR; k[kind == 3] = K_LENS
         q = np.zeros(self.n)
@@ -123,11 +136,15 @@ class Model:
             k[m] = p.get('k', 15.0); owner[m] = nme
         return k, q, owner
 
-    def assemble(self, k, gw=None):
-        """gw: 벽-벽 연결마다 더할 시트 전도 (W/K)."""
+    def assemble(self, k, gw=None, own=None):
+        """gw: 벽-벽 연결마다 더할 시트 전도 (W/K). own: 칸별 부품 이름 (다른 부품끼리 맞닿는 면에 공기층)."""
         h = self.h*1e-3
         a, b = self.links[:, 0], self.links[:, 1]
         g = 2*k[a]*k[b]/(k[a] + k[b] + 1e-30)*h
+        if own is not None:
+            oa, ob = own[a], own[b]
+            m = (oa != ob) & (oa != '') & (ob != '') & ~(((oa == 'cpu') & (ob == 'board')) | ((oa == 'board') & (ob == 'cpu')))
+            g = np.where(m, 1/(1/np.maximum(g, 1e-30) + R_PART/(h*h)), g)
         if gw is not None:
             g = g.copy(); g[self.wl] += gw
         diag = np.zeros(self.n)
@@ -147,6 +164,12 @@ class Model:
 
     def cu_mass(self, rho, t):
         return float(rho.sum()*self.h**2*t*CU_DENS)
+
+    def mass(self, cu_g=0.0):
+        """무게 g: 하우징 · 앞 테(플라스틱 1.2 g/cm³, 가정) + 렌즈(유리 2.5, 가정) + 부품 + 구리."""
+        kind = self.kind[self.occ]; v = self.h**3*1e-3
+        parts = sum(p['g'] for p in PT.PARTS.values()) + sum(p['g'] for p in PT.FRONT_PARTS.values())
+        return float((kind == 1).sum()*v*1.2 + (kind == 3).sum()*v*2.5 + parts + cu_g)
 
     def skin_cells(self):
         return self.contact_cells

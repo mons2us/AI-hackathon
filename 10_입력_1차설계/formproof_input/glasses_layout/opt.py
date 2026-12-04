@@ -7,7 +7,13 @@ from . import model as MD, parts as PT
 P_NORM, P_SIMP = 16.0, 3.0
 T_BATT = 45.0
 CU_G = 0.40                   # 시트 구리 질량 (가정) — 특허 구조와 최적 구조 모두 같게
-MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심)
+MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심) — 특허 형상 기준
+
+def move_ranges():
+    """현재 형상에서 기판(길이 48) · 배터리 60(길이 40) 중심이 갈 수 있는 범위: 앞 = y 10, 뒤 = 하우징 끝 + 8."""
+    from . import geom as GM
+    end = GM.Y_E + 8.0
+    return dict(board=(34.0, max(34.0, end - 24.0)), cell60=(30.0, max(30.0, end - 20.0)))
 
 def pnorm(T, p):
     m = T.max(); w = np.exp(p*np.log(np.maximum(T, 1e-9)/m))
@@ -29,7 +35,8 @@ class Problem:
         self.W = sp.diags(1/np.asarray(W.sum(1)).ravel()) @ W
         # 벽 칸의 위치 정보: 머리 쪽 / 바깥 / 위·아래 (화면 설명용)
         self.dpw = M.dp[M.occ][M.wcell]
-        self.lay = {n: float(np.mean(PT.PARTS[n]['y'])) for n in MOVE}
+        R = move_ranges()
+        self.lay = {n: float(np.clip(np.mean(PT.PARTS[n]['y']), *R[n])) for n in MOVE}
         self.cache = {}
 
     def mats(self, lay):
@@ -42,7 +49,7 @@ class Problem:
     def solve(self, lay, rho, t, adj=True):
         M = self.M
         k, q, own = self.mats(lay)
-        K = M.assemble(k, M.sheet_g(rho, t, P_SIMP))
+        K = M.assemble(k, M.sheet_g(rho, t, P_SIMP), own)
         f = factorized(K)
         T = MD.T_AMB + f(M.rhs(q))
         sk = M.contact_cells; bt = np.where(own == 'cell60')[0]
@@ -123,7 +130,7 @@ def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4)
         lam_b = max(0.0, lam_b + mu_b*cb*0.5)
         if move_every and it % move_every == move_every - 1:
             J0 = S['skin_p'] + wb*S['batt_p']
-            for nme, (lo, hi) in MOVE.items():
+            for nme, (lo, hi) in move_ranges().items():
                 y = lay[nme]; d = {}
                 for s_ in (-2.0, 2.0):
                     L2 = dict(lay); L2[nme] = float(np.clip(y + s_, lo, hi))
