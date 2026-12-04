@@ -32,7 +32,7 @@ class Refiner:
         self.ctx, self.keys, self.lim, self.add = ctx, keys, lim, add
         self.w = (w_modal, w_shock)
         self.nb = _nbr(ctx.shape)
-        self.pos = -np.ones(len(ctx.P.label), int)
+        self.pos = -np.ones(int(np.prod(ctx.shape)), int)
         self.pos[ctx.vidx] = np.arange(len(ctx.vidx))
 
     def evaluate(self, occ):

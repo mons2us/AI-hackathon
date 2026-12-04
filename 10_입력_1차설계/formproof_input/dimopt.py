@@ -11,6 +11,7 @@
 같은 문제(제품 · 템플릿 · 초기 치수 · 고른 기준 · 기준값)는 결과 DB(memo)에 저장해 다음부터 계산 기록을 재생 (cached=True).
 미리 채우기: python -m formproof_input.dimopt --fill   (AI 글래스 기본 예시 — 한 번 약 4 분)
 """
+import contextlib
 import copy
 import json
 import os
@@ -24,10 +25,12 @@ from . import memo
 from . import progress
 from . import stage
 
-VERSION = "dimopt-v1"
+VERSION = "dimopt-v2"
 W_PEN = 10.0          # 기준 위반 1 (= 기준값의 100 %) 의 벌점, 무게 1 (= 처음 무게) 기준
 MARGIN = 0.02         # 선형 근사에서 기준값보다 2 % 안쪽을 목표 (비선형 오차 여유)
 HIDDEN_HARD = ("interlayer",)   # 화면에서 고를 수 없지만 늘 지키는 기준 (3D 프린팅 층 사이 강도)
+APPEAR = 0.20         # AI 글래스 외관 한계: 사진 디자인 치수 ±20 %
+BUDGET = dict(glasses=22)   # 정밀 계산 횟수 (치수 7개라 민감도 8회 + 개선 14회)
 
 
 # ------------------------------------------------------------------ 결과 읽기
@@ -119,19 +122,29 @@ class GlassesAdapter(Adapter):
         self.lw = float(m.group(1)) if m else 50.0
         S = G.STYLES["gm"]
         tp = S["temple"]
-        self.vars = [dict(id="t", label="다리 두께", unit="mm", lo=3.5, hi=9.0, x0=tp["t"], d=1),
-                     dict(id="h40", label="다리 앞쪽 높이 (부품실)", unit="mm", lo=11.0, hi=30.0, x0=tp["h40"], d=1),
-                     dict(id="h80", label="다리 뒤쪽 높이", unit="mm", lo=4.5, hi=13.0, x0=tp["h80"], d=1),
-                     dict(id="rim", label="림(테) 두께", unit="mm", lo=3.5, hi=S["rim"], x0=S["rim"], d=1),
-                     dict(id="depth", label="테 깊이", unit="mm", lo=4.0, hi=S["depth"], x0=S["depth"], d=1)]
+        # 외관 한계: 사진(공식) 디자인 치수의 ±20 % 안에서만 (디자인 유지) + 방열 시트(흑연, SoC 쪽 다리 안) 두께 · 길이
+        A = APPEAR
+        self.vars = [dict(id="t", label="다리 두께", unit="mm", lo=tp["t"] * (1 - A), hi=tp["t"] * (1 + A), x0=tp["t"], d=1),
+                     dict(id="h40", label="다리 앞쪽 높이 (부품실)", unit="mm", lo=tp["h40"] * (1 - A), hi=tp["h40"] * (1 + A), x0=tp["h40"], d=1),
+                     dict(id="h80", label="다리 뒤쪽 높이", unit="mm", lo=tp["h80"] * (1 - A), hi=tp["h80"] * (1 + A), x0=tp["h80"], d=1),
+                     dict(id="rim", label="림(테) 두께", unit="mm", lo=S["rim"] * (1 - A), hi=S["rim"] * (1 + A), x0=S["rim"], d=1),
+                     dict(id="depth", label="테 깊이", unit="mm", lo=S["depth"] * (1 - A), hi=S["depth"] * (1 + A), x0=S["depth"], d=1),
+                     dict(id="sp_t", label="방열 시트 두께 (흑연)", unit="mm", lo=0.0, hi=0.10, x0=0.0, d=3),
+                     dict(id="sp_L", label="방열 시트 길이 (SoC 뒤, 두께 0 이면 의미 없음)", unit="mm", lo=10.0, hi=100.0, x0=60.0, d=0)]
         self.sig = dict(style=self.style, lw=self.lw, S={k: v for k, v in S.items() if k != "note"},
                         temple_t=G.TEMPLE_T, rim_extra=G.RIM_EXTRA)
 
     def evaluate(self, x, out):
+        with self.patched(x) as geo:
+            return self.G._design(geo, out, True)
+
+    @contextlib.contextmanager
+    def patched(self, x):
+        """치수 x 의 형상 (STYLES 를 잠시 바꾼 상태에서 geo · build 를 써야 함 — build_gm 도 STYLES 를 읽음)."""
         G = self.G
         S0 = G.STYLES["gm"]
         S = copy.deepcopy(S0)
-        t, h40, h80, rim, depth = map(float, x)
+        t, h40, h80, rim, depth, sp_t, sp_L = map(float, x)
         tp = S["temple"]
         tp["t"] = t
         for k in GM_FRONT:
@@ -144,7 +157,8 @@ class GlassesAdapter(Adapter):
         G.STYLES["gm"] = S
         try:
             geo = G.template_geometry("gm", self.lw)
-            return G._design(geo, out, True)
+            geo["spreader"] = dict(t=sp_t, L=sp_L) if sp_t > 1e-4 and sp_L > 0.5 else None
+            yield geo
         finally:
             G.STYLES["gm"] = S0
 
@@ -339,11 +353,12 @@ def default_keys(rows):
     return [r["key"] for r in rows if not r["ref"]]
 
 
-def run(run_dir, sel, on_frame=None, lim=None, budget=12, use_cache=True, only=None):
+def run(run_dir, sel, on_frame=None, lim=None, budget=None, use_cache=True, only=None):
     """run_dir: 초기 설계 결과 폴더 (design_spec_confirmed.json · report.json). sel: 고른 기준 키.
     결과: 최적 설계 파일(opt_final.*) · optimize_result.json 을 run_dir 에 쓰고 dict 를 돌려줌."""
     t0 = time.time()
     ad, conf = adapter_for(run_dir, only)
+    budget = budget or BUDGET.get(ad.product, 12)
     with open(os.path.join(run_dir, "report.json"), encoding="utf-8") as f:
         hard = {r["key"] for r in rows_of(json.load(f)) if not r["ref"]}
     sel = [k for k in sel if k in hard]                  # 참고 항목(판정에 안 쓰는 값)은 기준에서 뺌
@@ -414,9 +429,12 @@ GL_KEYS = ("mass", "clamp_lo", "clamp_hi", "clamp_vm", "bridge_vm", "skin")    #
 
 
 def default_glasses_cached():
-    """AI 글래스 기본 예시(스퀘어 뿔테 · 렌즈 50 · 판정 항목 전부 · 기준값 그대로)의 계산 기록이 결과 DB 에 있는지."""
+    """AI 글래스 기본 예시(스퀘어 뿔테 · 렌즈 50 · 판정 항목 전부 · 기준값 그대로)의 ① 계산 기록 (+ 학습 모델이 있으면 ② 기록) 이 결과 DB 에 있는지."""
     ad = GlassesAdapter({}, dict(template=dict(id="AG-gm", name="AI 글래스 — 렌즈 50")))
-    return os.path.exists(os.path.join(memo.DB, key_for(ad, GL_KEYS, {}, 12), "_data.json"))
+    if not os.path.exists(os.path.join(memo.DB, key_for(ad, GL_KEYS, {}, BUDGET["glasses"]), "_data.json")):
+        return False
+    from .products import glasses_ai
+    return glasses_ai.default_cached()
 
 
 def _write_result(run_dir, res):
@@ -439,8 +457,16 @@ def fill(log=print):
             raise RuntimeError(f"AI 글래스 판정 항목이 바뀜: {keys} (dimopt.GL_KEYS 고칠 것)")
         t0 = time.time()
         r = run(d, keys, on_frame=lambda fr: log(f"  {fr['it']:2d}/{fr['iters']} {fr['note']}"))
-        log(f"AI 글래스: {r['mass0']} → {r['mass']} g · {'기준 모두 충족' if r['pass_'] else '미충족 ' + ', '.join(r['unmet'])}"
+        log(f"AI 글래스 ① 외형 · 방열: {r['mass0']} → {r['mass']} g · {'기준 모두 충족' if r['pass_'] else '미충족 ' + ', '.join(r['unmet'])}"
             f" · {'이미 저장됨' if r['cached'] else f'{time.time() - t0:.0f} 초'}")
+        from .products import glasses_ai
+        if r["pass_"] and glasses_ai.available(d):          # ② 내부 구조 (형상 AI × 물리 AI) 도 미리 계산
+            t1 = time.time()
+            r2 = glasses_ai.run(d, list(GL_KEYS))
+            g = r2["gate"]
+            log(f"AI 글래스 ② 내부 구조: {r['mass']} → {g['mass_g']} g · {'기준 모두 충족' if g['pass_'] else '미충족'}"
+                f" · {'이미 저장됨' if r2['cached'] else f'{time.time() - t1:.0f} 초'}")
+            r["internal"] = dict(mass=g["mass_g"], pass_=g["pass_"], cached=r2["cached"])
         return r
     finally:
         shutil.rmtree(d, ignore_errors=True)

@@ -236,6 +236,10 @@ class Handler(BaseHTTPRequestHandler):
             if not sel:
                 return self._send(400, {"error": "최적화할 항목을 하나 이상 고르세요"})
             from formproof_input import tplai
+            if conf.get("product") == "glasses":
+                from formproof_input.products import glasses_ai
+                if glasses_ai.available(out):                 # ① 외형 · 방열 치수 최적화가 끝났고 그 형상의 학습 모델이 있으면 ② 내부 구조 형상 AI
+                    return self._tplai(rid, out, sel, conf, runner=glasses_ai.run, internal=True)
             if tplai.available(out):                      # 학습한 형상 AI × 물리 AI 가 있는 템플릿 (P01 과 같은 방법론)
                 return self._tplai(rid, out, sel, conf)
             return self._dimopt(rid, out, sel, conf)
@@ -267,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
                             zipfile.ZipFile(os.path.join(out, "optimize_input.zip"), "w", zipfile.ZIP_DEFLATED) as zo:
                         for it in zi.infolist():
                             zo.writestr(it, zi.read(it.filename))
-                        for f in ("optimize_targets.json", "optimize_result.json", "opt_final.stl", "opt_final_rho.npy"):
+                        for f in ("optimize_targets.json", "optimize_result.json", "optimize_result_internal.json", "opt_final.stl", "opt_final_rho.npy"):
                             if os.path.exists(os.path.join(out, f)):
                                 zo.write(os.path.join(out, f), f)
                 files = {f: f"/runs/{rid}/{f}" for f in ("opt_final.stl", "opt_final_body.stl", "optimize_result.json", "optimize_input.zip",
@@ -314,7 +318,12 @@ class Handler(BaseHTTPRequestHandler):
                                 zo.write(os.path.join(out, f), f)
                 files = {f: f"/runs/{rid}/{f}" for f in ("opt_final.stl", "opt_final.step", "optimize_result.json", "optimize_input.zip",
                                                          "opt_final_drawing.png", "opt_final_drawing.pdf") if os.path.exists(os.path.join(out, f))}
-                J.update(rep=json.loads(json.dumps(dict(dim=res, files=files, selection=sel), ensure_ascii=False, default=float)), done=True)
+                nxt = None
+                if conf.get("product") == "glasses" and res.get("pass_"):
+                    from formproof_input.products import glasses_ai
+                    if glasses_ai.available(out):
+                        nxt = dict(kind="internal", label="② 내부 구조 최적화 (형상 AI × 물리 AI)")
+                J.update(rep=json.loads(json.dumps(dict(dim=res, files=files, selection=sel, next=nxt), ensure_ascii=False, default=float)), done=True)
             except Exception as e:                                      # noqa: BLE001
                 traceback.print_exc()
                 J.update(error=f"최적화 실패: {e}", done=True)
@@ -322,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=work, daemon=True).start()
         return self._send(200, {"job": jid, "mode": "dim"})
 
-    def _tplai(self, rid, out, sel, conf):
+    def _tplai(self, rid, out, sel, conf, runner=None, internal=False):
         """템플릿 거치대 형상 AI × 물리 AI 역설계 (formproof_input/tplai) — 프레임 · 결과 형식은 P01 과 같음 (화면 재생 코드 공용)."""
         import zipfile
         from formproof_input import tplai
@@ -342,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
                     def on_frame(fr):
                         J["frames"].append(fr)
                         J.update(stage=f"역설계 반복 {fr['it']} / {fr['iters']}", detail=f"무게 {fr['mass_g']:.1f} g", ts=time.time())
-                    res = tplai.run(out, sel, on_frame)
+                    res = (runner or tplai.run)(out, sel, on_frame)
                     with open(os.path.join(out, "optimize_targets.json"), "w", encoding="utf-8") as f:
                         json.dump(dict(run=rid, product=conf.get("product"), template=conf.get("template"), targets=sel, keys=res["selection"],
                                        model=res["model"], created=time.strftime("%Y-%m-%d %H:%M:%S")), f, ensure_ascii=False, indent=2)
@@ -350,13 +359,15 @@ class Handler(BaseHTTPRequestHandler):
                             zipfile.ZipFile(os.path.join(out, "optimize_input.zip"), "w", zipfile.ZIP_DEFLATED) as zo:
                         for it in zi.infolist():
                             zo.writestr(it, zi.read(it.filename))
-                        for f in ("optimize_targets.json", "optimize_result.json", "opt_final.stl", "opt_final_rho.npy"):
+                        for f in ("optimize_targets.json", "optimize_result.json", "optimize_result_internal.json", "opt_final.stl", "opt_final_rho.npy"):
                             if os.path.exists(os.path.join(out, f)):
                                 zo.write(os.path.join(out, f), f)
                 files = {f: f"/runs/{rid}/{f}" for f in ("opt_final.stl", "opt_final_body.stl", "optimize_result.json", "optimize_input.zip",
                                                          "opt_final_drawing.png", "opt_final_drawing.pdf") if os.path.exists(os.path.join(out, f))}
+                if internal and os.path.exists(os.path.join(out, "optimize_result_internal.json")):
+                    files["optimize_result.json"] = f"/runs/{rid}/optimize_result_internal.json"
                 J.update(rep=json.loads(json.dumps(dict(gate=res["gate"], files=files, fit=res["fit"], seconds=res["seconds"], cached=res["cached"],
-                                                        selection=res["selection"], model=res["model"]), ensure_ascii=False, default=float)), done=True)
+                                                        selection=res["selection"], model=res["model"], internal=internal), ensure_ascii=False, default=float)), done=True)
             except Exception as e:                                      # noqa: BLE001
                 traceback.print_exc()
                 J.update(error=f"최적화 실패: {e}", done=True)

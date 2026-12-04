@@ -589,33 +589,68 @@ def _bar(p0, p1, w, t):
 
 
 # ------------------------------------------------------------------ physics
-def mass_budget(body, lenses, info):
+K_SPREAD = 1000.0               # W/mK, 흑연 방열 시트 면 방향 열전도 (가정 — 합성 흑연 시트 일반 범위 700–1900 W/mK, 제품별 확인 필요)
+RHO_SPREAD = 2.1e-3            # g/mm³, 흑연 시트 밀도 (가정)
+SPREAD_WALL = 1.0              # mm, 시트와 다리 바깥면 사이 아세테이트 벽 (부품실 껍질 1 mm 와 같게)
+
+
+def spreader_dims(info, sp):
+    """방열 시트: SoC 쪽 다리 안, SoC 보드 뒤로 길이 L 만큼 (폭 = 다리 높이 − 2 mm). 없으면 None."""
+    if not sp or float(sp.get("t", 0)) <= 0 or float(sp.get("L", 0)) <= 0:
+        return None
+    p = [q for q in info["pods"] if q["side"] > 0][0]
+    return dict(t=float(sp["t"]), L=float(sp["L"]), w=max(p["h"] - 2.0, 1.0))
+
+
+def mass_budget(body, lenses, info, sp=None):
     vol = body.val().Volume()
     cav = sum((p["t"] - 2.0) * (p["y1"] - p["y0"] - 4.0) * (p["h"] - 2.0) for p in info["pods"])   # pod shells 1 mm wall
     cav += sum((e["w"] - 2.0) * (e["d"] - 2.0) * (e["h"] - 2.0) for e in info["ends"])          # endpieces: camera / hinge space
     frame_g = (vol - cav) * MAT["rho"]
     lens_g = sum(l.val().Volume() for l in lenses) * LENS_RHO
     parts_g = sum(PARTS_G.values())
-    return dict(frame_g=round(frame_g, 1), lens_g=round(lens_g, 1), parts_g=round(parts_g, 1),
-                total_g=round(frame_g + lens_g + parts_g, 1), pod_cavity_mm3=round(cav))
+    sd = spreader_dims(info, sp)
+    spread_g = sd["t"] * sd["w"] * (sd["L"] + SOC_LEN) * RHO_SPREAD if sd else 0.0
+    return dict(frame_g=round(frame_g, 1), lens_g=round(lens_g, 1), parts_g=round(parts_g, 1), spread_g=round(spread_g, 2),
+                total_g=round(frame_g + lens_g + parts_g + spread_g, 1), pod_cavity_mm3=round(cav))
 
 
 K_FRAME = 0.2                  # W/mK, 셀룰로오스 아세테이트 열전도 (일반값)
 SOC_LEN = 30.0                 # mm, SoC 보드 길이 (가정) — 다리 앞쪽 부품실에 놓임
 
 
-def thermal(info):
+def thermal(info, sp=None):
     """1차 설계에는 방열 시트가 없다: 아세테이트(0.2 W/mK)는 열을 거의 옮기지 못해, 열은 SoC 보드 길이 + 양쪽 핀 길이 1/m 만큼의
-    다리 표면으로만 빠진다 (핀 이론 m = √(hP / kA)). → 피부 쪽 표면 온도 = 주변 + P / (h · 둘레 · 유효 길이)."""
+    다리 표면으로만 빠진다 (핀 이론 m = √(hP / kA)). → 피부 쪽 표면 온도 = 주변 + P / (h · 둘레 · 유효 길이).
+    방열 시트(sp = dict(t mm, L mm))가 있으면: SoC 뒤쪽은 2단 핀 — ① 시트 구간 (길이 L, kA = 아세테이트 + 흑연, 표면까지
+    아세테이트 벽 1 mm 직렬 저항) → ② 그 뒤 아세테이트만 (반무한). 열 전달 G = h·둘레·보드 + 앞쪽 핀 + 뒤쪽 2단 핀,
+    온도 상승 = P / G. 시트가 없으면 원래 식과 같음 (G = h·둘레·(보드 + 2/m))."""
     p = [q for q in info["pods"] if q["side"] > 0][0]
     per = 2 * (p["h"] + p["t"]) * 1e-3                     # 둘레 (m)
     ac = p["h"] * p["t"] * 1e-6                            # 단면적 (m²)
-    m = math.sqrt(H_CONV * per / (K_FRAME * ac))
-    L_eff = SOC_LEN * 1e-3 + 2.0 / m
+    kA0 = K_FRAME * ac
+    m = math.sqrt(H_CONV * per / kA0)
+    G_fin0 = kA0 * m                                        # 반무한 아세테이트 핀 (= h·둘레/m)
+    sd = spreader_dims(info, sp)
+    if sd is None:
+        L_eff = SOC_LEN * 1e-3 + 2.0 / m
+        G = H_CONV * per * L_eff
+        extra = {}
+    else:
+        h_e = 1.0 / (1.0 / H_CONV + SPREAD_WALL * 1e-3 / K_FRAME)          # 표면 대류 + 벽 전도 직렬
+        kA1 = kA0 + K_SPREAD * sd["w"] * 1e-3 * sd["t"] * 1e-3
+        m1 = math.sqrt(h_e * per / kA1)
+        beta = G_fin0 / (kA1 * m1)
+        tl = math.tanh(m1 * sd["L"] * 1e-3)
+        G_back = kA1 * m1 * (tl + beta) / (1 + beta * tl)
+        G_board = h_e * per * SOC_LEN * 1e-3
+        G = G_board + G_fin0 + G_back
+        L_eff = G / (H_CONV * per)
+        extra = dict(spreader=dict(t_mm=sd["t"], L_mm=sd["L"], w_mm=round(sd["w"], 1), k=K_SPREAD, fin_len_mm=round(1e3 / m1, 1)))
     A = per * L_eff
-    dT = SOC_W / (H_CONV * A)
+    dT = SOC_W / G
     return dict(area_cm2=round(A * 1e4, 1), dT=round(dT, 1), T=round(T_AMB + dT, 1), fin_len_mm=round(1e3 / m, 1), L_eff_mm=round(L_eff * 1e3, 1),
-                P_allow_W=round((T_SKIN_LIMIT - T_AMB) * H_CONV * A, 2))
+                P_allow_W=round((T_SKIN_LIMIT - T_AMB) * G, 2), **extra)
 
 
 def fem(body, info, geo, h=0.9):
@@ -841,8 +876,9 @@ def _design(geo, out, with_mesh):
     cq.exporters.export(body, os.path.join(out, "design_1st.step"), exportType="STEP")
     cq.exporters.export(body, os.path.join(out, "design_1st.stl"), tolerance=0.08, angularTolerance=0.2)
     progress.step("무게 · 발열 계산")
-    mb = mass_budget(body, lenses, info)
-    th = thermal(info)
+    sp = geo.get("spreader")
+    mb = mass_budget(body, lenses, info, sp)
+    th = thermal(info, sp)
     fe = fem(body, info, geo)
     lim = MAT["yield_mpa"] / SF
     rows = [
@@ -871,7 +907,8 @@ def _design(geo, out, with_mesh):
         design_vars=[["렌즈 폭 × 높이", f"{geo['lens_w']:.1f} × {geo['lens_h']:.1f} mm"], ["브리지", f"{geo['bridge']:.1f} mm"],
                      ["림 두께", f"{geo['rim']:.1f} mm"], ["엔드피스", f"{geo['endpiece']:.1f} mm"], ["테 전체 폭", f"{info['width']:.1f} mm"],
                      ["다리 길이", f"{TEMPLE_LEN:.0f} mm"], ["테 깊이", f"{info.get('depth', FRAME_DEPTH):.0f} mm"],
-                     ["무게 내역", f"테 {mb['frame_g']} g + 렌즈 {mb['lens_g']} g + 부품 {mb['parts_g']} g"],
+                     ["무게 내역", f"테 {mb['frame_g']} g + 렌즈 {mb['lens_g']} g + 부품 {mb['parts_g']} g" + (f" + 방열 시트 {mb['spread_g']} g" if mb.get("spread_g") else "")],
+                     ["방열 시트", f"흑연 {th['spreader']['t_mm']:.3f} mm · SoC 뒤 {th['spreader']['L_mm']:.0f} mm" if th.get("spreader") else "없음"],
                      ["다리 강성 (한쪽)", f"{fe['k_N_per_mm']} N/mm"], ["허용 지속 소비전력", f"{th['P_allow_W']} W (43 °C 기준)"],
                      ["해석 격자", f"{fe['h']} mm · {fe['elements']:,} 요소"]],
         assumptions=[f"렌즈 폭 {geo['lens_w']:.0f} mm 로 사진 축척 환산 (텍스트 '렌즈 52' 로 변경)" if an else "사진이 없어 공개 사진 묘사 기반 기본 형상 사용",
@@ -880,7 +917,9 @@ def _design(geo, out, with_mesh):
                      "최대 응력 = 절점 응력 상위 0.5 % 제외값 (복셀 계단 모서리의 가짜 응력 집중 제외)",
                      "다리 앞쪽 부품실 · 엔드피스(카메라 · 힌지)는 벽 1 mm 껍데기로 무게 계산, 힌지는 강체 연결로 해석",
                      f"착용 벌림: 머리 폭 ≈ 테 폭 + 10 mm → 다리 끝 한쪽 {SPREAD_EACH:.0f} mm",
-                     f"발열: 1차 설계는 방열 시트 없음 — 아세테이트 {K_FRAME} W/mK 라 열이 SoC 보드({SOC_LEN:.0f} mm, 가정) + 양쪽 {th['fin_len_mm']} mm(핀 길이 1/m)에만 퍼짐, h = {H_CONV:.0f} W/m²K",
+                     (f"발열: 방열 시트 (흑연 {th['spreader']['t_mm']:.3f} mm × 폭 {th['spreader']['w_mm']} mm × SoC 뒤 {th['spreader']['L_mm']:.0f} mm, 면 방향 {K_SPREAD:.0f} W/mK 가정) — 2단 핀 (시트 구간 → 아세테이트), 표면까지 아세테이트 벽 {SPREAD_WALL:.0f} mm, h = {H_CONV:.0f} W/m²K"
+         if th.get("spreader") else
+         f"발열: 1차 설계는 방열 시트 없음 — 아세테이트 {K_FRAME} W/mK 라 열이 SoC 보드({SOC_LEN:.0f} mm, 가정) + 양쪽 {th['fin_len_mm']} mm(핀 길이 1/m)에만 퍼짐, h = {H_CONV:.0f} W/m²K"),
                      ("1차 설계 = 공식 사진 디자인을 통 아세테이트로 (다리 · 테 속을 비우지 않음, 방열 시트 없음)" if geo.get("style") == "gm" else
                       f"1차 설계 다리 두께 {TEMPLE_T:g} mm · 림 +{RIM_EXTRA:g} mm (일반 아세테이트 뿔테 수준)") + " — 미충족 항목(무게 · 온도)은 다음 단계(물리 최적화)에서 맞춤",
                      "데모용 1차 설계 — 최적화 단계로 넘기지 않음"],
