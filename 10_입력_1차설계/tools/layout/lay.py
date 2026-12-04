@@ -33,10 +33,10 @@ class Model:
         occ = self.occ; n = occ.sum()
         k = np.where(occ, G.K_FRAME, 0.0)
         kin = np.zeros(occ.shape)                         # 면 방향(y, z) 추가 전도 (W/K 단위, 시트 = K·t)
-        if sheet and sheet['t'] > 0:
-            m = self.temple(sheet['side'], sheet['y0'], sheet['y1'])
-            lay = m & (self.depth == 1)
-            kin[lay] = G.K_SPREAD * sheet['t'] * 1e-3
+        for sh_ in ([sheet] if isinstance(sheet, dict) else (sheet or [])):
+            if sh_['t'] > 0.005 and sh_['y1'] > sh_['y0']:
+                m = self.temple(sh_['side'], sh_['y0'], sh_['y1'])
+                kin[m & (self.depth == 1)] = G.K_SPREAD * sh_['t'] * 1e-3
         rows, cols, vals = [], [], []; diag = np.zeros(n); rhs = np.zeros(n)
         hm = H*1e-3
         for ax_ in range(3):
