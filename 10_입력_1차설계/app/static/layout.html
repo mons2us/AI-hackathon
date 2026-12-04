@@ -229,24 +229,36 @@ async function init(){
   frameVi=u32(A.frame_vi);SC[0]={geo:fg,col:frameCol,vi:frameVi};frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);reg('frame','하우징 · 앞 테 (껍데기)','#2b2f36',frame);
   lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);reg('lens','렌즈 (84 · 78)','#a9c8e8',lens);
   for(const p of A.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));if(wg)m.renderOrder=4;m.userData.sc=0;scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
-  cuPos=f32(A.wall);const n=A.n_wall,bg=new THREE.BoxGeometry(A.h*.98,A.h*.98,A.h*.98);
-  cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);cuMesh.userData.sc=0;SC[0].cu=cuMesh;SC[0].pos=cuPos;SC[0].n=n;reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
+  cuPos=null;const n=A.n_wall;cuMesh=makeSheet(A,0);SC[0].cu=cuMesh;SC[0].n=n;SC[0].fadj=adjOf(fg);reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
   setRho(null);size();setView('L');
   (function loop(){requestAnimationFrame(loop);if(Math.abs(expT-expGoal)>1e-3){expT+=(expGoal-expT)*0.12;if(Math.abs(expT-expGoal)<2e-3)expT=expGoal;refreshVis();}ctl.update();R.render(scene,cam);})();
   sb('준비 · 입력 3 단계는 바로 확인 가능. 오른쪽 위 버튼으로 계산 시작',false);
   if(EMB){setTimeout(size,50);}
 }
 const M4=new THREE.Matrix4();
-function setRho(r){const n=SC[curSc].n;for(let i=0;i<n;i++){const s=r?r[i]/255:0;const k=s>0.12?Math.min(1,.35+.65*s):0;
-  M4.makeScale(k,k,k);M4.setPosition(cuPos[3*i],cuPos[3*i+1],cuPos[3*i+2]);cuMesh.setMatrixAt(i,M4);}cuMesh.instanceMatrix.needsUpdate=true;}
+function adjOf(g){const n=g.attributes.position.count,ix=g.index.array,deg=new Uint32Array(n+1);
+  for(let i=0;i<ix.length;i+=3)for(let k=0;k<3;k++){deg[ix[i+k]+1]+=2;}
+  for(let i=0;i<n;i++)deg[i+1]+=deg[i];const nb=new Uint32Array(deg[n]),fill=deg.slice(0,n);
+  for(let i=0;i<ix.length;i+=3){const a=ix[i],b=ix[i+1],c=ix[i+2];nb[fill[a]++]=b;nb[fill[a]++]=c;nb[fill[b]++]=a;nb[fill[b]++]=c;nb[fill[c]++]=a;nb[fill[c]++]=b;}
+  return {off:deg,nb};}
+function smooth(v,adj,passes){let a=v,b=new Float32Array(v.length);for(let p=0;p<passes;p++){for(let i=0;i<a.length;i++){let s2=a[i],c=1;for(let j=adj.off[i];j<adj.off[i+1];j++){s2+=a[adj.nb[j]];c++;}b[i]=s2/c;}[a,b]=[b,a];}return a;}
+const cuMat=new THREE.MeshStandardMaterial({color:0xd9822b,roughness:.3,metalness:.75,emissive:0x2a1200,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1});
+function makeSheet(e,k){const g=geo(e.sheet);g.userData.full=g.index.array.slice();g.userData.vi=new Int32Array(u8(e.sheet_vi).buffer);g.userData.adj=adjOf(g);
+  const m=new THREE.Mesh(g,cuMat);m.renderOrder=1;m.userData.sc=k;scene.add(m);return m;}
+function setRho(r){const g=cuMesh.geometry,vi=g.userData.vi,n=vi.length,v=new Float32Array(n);
+  if(r)for(let i=0;i<n;i++)v[i]=vi[i]>=0?r[vi[i]]/255:0;
+  const w=smooth(v,g.userData.adj,2),full=g.userData.full,keep=[];
+  for(let i=0;i<full.length;i+=3){if(w[full[i]]+w[full[i+1]]+w[full[i+2]]>1.5)keep.push(full[i],full[i+1],full[i+2]);}
+  g.setIndex(keep);g.index.needsUpdate=true;}
 function addScene(e){const k=SC.length;const fg=geo(e.frame),col=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(col,3));
-  const pos=f32(e.wall),bg=new THREE.BoxGeometry(e.h*.98,e.h*.98,e.h*.98);
-  const cu=new THREE.InstancedMesh(bg,cuMesh.material,e.n_wall);cu.renderOrder=1;cu.userData.sc=k;scene.add(cu);OBJ.cu.meshes.push(cu);
+  const pos=null,cu=makeSheet(e,k);OBJ.cu.meshes.push(cu);
   for(const p of e.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));
     if(wg)m.renderOrder=4;m.userData.sc=k;scene.add(m);if(OBJ[p.name]){OBJ[p.name].meshes.push(m);m.userData.key=p.name;}else reg(p.name,p.ko,p.color,m);}
-  SC.push({geo:fg,col,vi:u32(e.frame_vi),cu,pos,n:e.n_wall,shape:e.shape,swap:e.swap});return k;}
+  SC.push({geo:fg,col,vi:u32(e.frame_vi),cu,pos,n:e.n_wall,shape:e.shape,swap:e.swap,fadj:adjOf(fg)});return k;}
 function setScene(k){if(k===curSc||!SC[k])return;curSc=k;frame.geometry=SC[k].geo;frameCol=SC[k].col;frameVi=SC[k].vi;cuMesh=SC[k].cu;cuPos=SC[k].pos;refreshVis();}
-function setTemp(t){const n=frameVi.length;for(let i=0;i<n;i++){let c;if(t&&tog.temp)c=cmap(t[frameVi[i]]/255);else c=[.17,.19,.22];frameCol[3*i]=c[0];frameCol[3*i+1]=c[1];frameCol[3*i+2]=c[2];}
+function setTemp(t){const n=frameVi.length;let tv=null;
+  if(t&&tog.temp){tv=new Float32Array(n);for(let i=0;i<n;i++)tv[i]=t[frameVi[i]]/255;tv=smooth(tv,SC[curSc].fadj,3);}
+  for(let i=0;i<n;i++){const c=tv?cmap(tv[i]):[.17,.19,.22];frameCol[3*i]=c[0];frameCol[3*i+1]=c[1];frameCol[3*i+2]=c[2];}
   frame.geometry.attributes.color.needsUpdate=true;}
 function setMoving(list){if(!list)return;for(const p of list){if(moving[p.name]){scene.remove(moving[p.name]);moving[p.name].geometry.dispose();}
   const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.45,metalness:p.name==='cell60'?.5:.1}));moving[p.name]=m;scene.add(m);reg(p.name,p.ko+' · 이동',p.color,m);}}

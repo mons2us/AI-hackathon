@@ -5,7 +5,7 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
-VERSION = 'glasses-layout-v2'
+VERSION = 'glasses-layout-v2b'
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -84,7 +84,7 @@ def build_assets(M):
     _, j = tr.query(frame.vertices)
     A = dict(version=VERSION, h=M.h, head=_mesh_dict(head), frame=_mesh_dict(frame), lens=_mesh_dict(lens),
              tcells=_b64(np.unique(shell[j]).astype(np.uint32)), frame_vi=_b64(np.searchsorted(np.unique(shell[j]), shell[j]).astype(np.uint32)),
-             parts=static_parts(),
+             parts=static_parts(), **sheet_assets(M),
              wall=_b64(np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1).astype(np.float32)), n_wall=int(len(M.wcell)),
              n_cell=int(M.n), patent=PATENT, dims=DIMS,
              part_table=[dict(name=n, ko=p['ko'], g=p['g'], W=p['W'], side='왼쪽' if p['side'] < 0 else '오른쪽', y=list(p['y']),
@@ -112,6 +112,16 @@ def PA_key(p):
     from . import patent as PA
     return PA.key(p)
 
+def sheet_assets(M):
+    """시트 표시용 곡면: 하우징 안쪽 면 메시 + 꼭짓점마다 가장 가까운 시트 후보 칸 (멀면 -1)."""
+    from scipy.spatial import cKDTree
+    sm = _decimate(GM.cavity_mesh(0.4), 40000)
+    d, j = cKDTree(np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1)).query(sm.vertices)
+    vi = np.where(d < 1.2*M.h, j, -1).astype(np.int32)
+    # 시트는 안쪽 면에서 0.25 mm 안으로 (하우징 벽과 겹쳐 깜빡이지 않게)
+    sm.vertices -= sm.vertex_normals*0.15
+    return dict(sheet=_mesh_dict(sm), sheet_vi=_b64(vi))
+
 def scene_assets(M):
     """현재 형상의 화면 자료 (하우징 메시 · 온도 칸 연결 · 고정 부품 · 시트 후보 칸) — 형상이 바뀌면 GUI 로 보냄."""
     from scipy.spatial import cKDTree
@@ -120,7 +130,8 @@ def scene_assets(M):
     _, j = cKDTree(np.stack([M.Xo[shell], M.Yo[shell], M.Zo[shell]], 1)).query(frame.vertices)
     tc = np.unique(shell[j]); _TC[0] = tc
     return dict(frame=_mesh_dict(frame), tcells=_b64(tc.astype(np.uint32)), frame_vi=_b64(np.searchsorted(tc, shell[j]).astype(np.uint32)),
-                parts=static_parts(), wall=_b64(np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1).astype(np.float32)), n_wall=int(len(M.wcell)), h=M.h)
+                parts=static_parts(), wall=_b64(np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1).astype(np.float32)), n_wall=int(len(M.wcell)), h=M.h,
+                **sheet_assets(M))
 
 def run(on_event, iters=72, fine=True, params=None, initial=False):
     """on_event(dict) 로 단계 · 프레임을 보낸다. 끝나면 요약 dict 를 돌려준다.

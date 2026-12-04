@@ -112,3 +112,14 @@ def frame_mesh(h=0.5):
 def lens_mesh(h=0.5):
     from .sdf import mesh
     return mesh(lens_sdf, (-70, -2, -26), (70, 14, 12), h, smooth=2)
+
+def cavity_mesh(h=0.4):
+    """하우징 안쪽 면 (시트가 붙는 면) — 매끈한 곡면, 화면 표시용. 양쪽 다리."""
+    from .sdf import mesh
+    import trimesh as _t
+    ms = []
+    for s in (1, -1):
+        f = lambda P, s=s: np.maximum(temple_sdf(P, s, inset=WALL), np.maximum(9.0 - P[..., 1], P[..., 1] - 177.0))
+        lo = (44.0, 4.0, -12.0) if s > 0 else (-86.0, 4.0, -12.0); hi = (86.0, 180.0, 16.0) if s > 0 else (-44.0, 180.0, 16.0)
+        ms.append(mesh(f, lo, hi, h, smooth=3))
+    return _t.util.concatenate(ms)
