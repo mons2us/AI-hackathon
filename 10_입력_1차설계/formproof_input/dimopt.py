@@ -25,7 +25,7 @@ from . import memo
 from . import progress
 from . import stage
 
-VERSION = "dimopt-v2"
+VERSION = "dimopt-v3"
 W_PEN = 10.0          # 기준 위반 1 (= 기준값의 100 %) 의 벌점, 무게 1 (= 처음 무게) 기준
 MARGIN = 0.02         # 선형 근사에서 기준값보다 2 % 안쪽을 목표 (비선형 오차 여유)
 HIDDEN_HARD = ("interlayer",)   # 화면에서 고를 수 없지만 늘 지키는 기준 (3D 프린팅 층 사이 강도)
@@ -137,6 +137,29 @@ class GlassesAdapter(Adapter):
     def evaluate(self, x, out):
         with self.patched(x) as geo:
             return self.G._design(geo, out, True)
+
+    def finalize(self, run_dir, x0, x1):
+        """초기(사진 치수) · 최적 형상 겹침 비교 도면 (opt_final_drawing.*) + 공식 사진 기반 최적화 후 예상 사진."""
+        from .products import glasses_draw, glasses_photo
+        G = self.G
+        ids = [v["id"] for v in self.vars]
+
+        def pack(x):
+            with self.patched(x) as geo:
+                body, lenses, info = G.build(geo)
+                return dict(body=body, info=info, geo=geo, vars=dict(zip(ids, map(float, x))))
+        A, B = pack(x0), pack(x1)
+        ch = [(v["label"], round(float(a), v.get("d", 1)), round(float(b), v.get("d", 1)), v["unit"]) for v, a, b in zip(self.vars, x0, x1)]
+        glasses_draw.compare(A, B, os.path.join(run_dir, "opt_final_drawing.png"), os.path.join(run_dir, "opt_final_drawing.pdf"),
+                             title="AI 글래스 — 초기(사진 기반, 회색 점선) 대비 최적 설계(검정 실선) · 단위 mm", changes=ch)
+        out = ["opt_final_drawing.png", "opt_final_drawing.pdf"]
+        ref = G.REF_PHOTOS.get(self.style)
+        if ref and os.path.exists(ref):
+            r = dict(zip(ids, map(float, x1)))
+            r0 = dict(zip(ids, map(float, x0)))
+            glasses_photo.after_photo(ref, os.path.join(run_dir, "opt_photo_after.jpg"), r["rim"] / r0["rim"], r["h40"] / r0["h40"], r["h80"] / r0["h80"])
+            out += ["opt_photo_after.jpg", "opt_photo_before.jpg"]
+        return out
 
     @contextlib.contextmanager
     def patched(self, x):
@@ -400,6 +423,12 @@ def run(run_dir, sel, on_frame=None, lim=None, budget=None, use_cache=True, only
             shutil.copy2(os.path.join(B["dir"], a), os.path.join(run_dir, b))
     rep = B["rep"]
     first = O["history"][0]
+    extra = []
+    if hasattr(ad, "finalize"):                          # 초기 · 최적 겹침 비교 도면 · 예상 사진 (제품별)
+        try:
+            extra = ad.finalize(run_dir, first["x"], B["x"])
+        except Exception as e:                           # 부가 결과물 — 실패해도 최적화 결과는 그대로
+            print("finalize 실패:", e)
     unmet = [r["label"] for r in B["rows"] if r["key"] in keys and not r["ok"]]
     res = dict(
         method="민감도(유한 차분) + 신뢰 구간 선형계획 · 매 후보 정밀 계산 (대리 모델 없음)",
@@ -414,7 +443,7 @@ def run(run_dir, sel, on_frame=None, lim=None, budget=None, use_cache=True, only
                    geometry=rep.get("geometry"), cad=rep.get("cad"), design_vars=rep.get("design_vars")),
         cached=False, seconds=round(time.time() - t0, 1))
     _write_result(run_dir, res)
-    memo.put(mk, run_dir, [f for f in FINAL_FILES.values() if os.path.exists(os.path.join(run_dir, f))],
+    memo.put(mk, run_dir, [f for f in list(FINAL_FILES.values()) + extra if os.path.exists(os.path.join(run_dir, f))],
              dict(frames=frames, result={k: v for k, v in res.items() if k not in ("cached", "seconds")}))
     shutil.rmtree(work, ignore_errors=True)
     return res

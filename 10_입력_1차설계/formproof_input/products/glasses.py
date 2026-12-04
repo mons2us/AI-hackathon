@@ -62,10 +62,11 @@ STYLES = {   # 사진이 없을 때 · 합성 사진용 기본 형상 (보도 �
                     note="초기 공개(구글 I/O) 젠틀몬스터 디자인: 바깥 윗모서리가 올라간 캣아이"),
     # 공식 제품 사진 (examples/glasses/젠틀몬스터_구글_삼성_AI글래스.jpg) 에서 본 형상: 검정 아세테이트 두꺼운 스퀘어 뿔테,
     # 윗선 곧고 아래로 조금 좁아지는 렌즈, 코 쪽 위 모서리 둥금, 굵은 브리지, 오른쪽 테 바깥 위 카메라 · 왼쪽 LED, 넓고 납작한 다리
-    "gm": dict(name="스퀘어 뿔테 (젠틀몬스터 × Google × 삼성)", w=50.0, h=41.0, shape="rrect", r_to=4.0, r_ti=10.0, r_bo=15.0, r_bi=13.0,
-               taper=0.06, rim=6.5, rim_t=7.5, rim_o=6.5, rim_b=5.5, rim_n=4.0, r_out_to=2.5, r_out_ti=9.0,
-               depth=7.0, bridge=21.0, bridge_dip=5.0, bridge_h=7.0, endpiece=6.5, bevel=(1.0, 0.7),
-               temple=dict(t=5.5, h0=15.5, h40=14.5, h80=11.0, drop80=1.0, bend_y=118.0, drop_b=2.8, h_b=8.6, bend_deg=32.0, tip_len=26.0, tip_h=7.5),
+    "gm": dict(name="스퀘어 뿔테 (젠틀몬스터 × Google × 삼성)", w=50.0, h=35.7, shape="rrect", r_to=4.35, r_ti=13.5, r_bo=20.0, r_bi=17.9,
+               taper=0.121, rim=5.2, rim_t=5.2, rim_o=7.25, rim_b=3.6, rim_n=2.7, r_out_to=2.5, r_out_ti=13.2,
+               depth=7.0, bridge=21.0, bridge_dip=8.8, bridge_h=9.1, endpiece=6.5, bevel=(1.0, 0.7),
+               temple=dict(t=5.5, h0=12.2, h40=14.7, h80=13.7, drop80=1.0, bend_y=124.4, drop_b=2.8, h_b=8.6, bend_deg=20.6, tip_len=23.5, tip_h=7.5),
+               # 치수: 공식 사진 실루엣에 맞춤 (CAD 를 사진 시점으로 투영해 겹침 IoU 0.42 → 0.70, tools/photofit/fit4.py) — 2026-12
                note="공식 사진 디자인: 두꺼운 검정 스퀘어 뿔테(모서리 둥글게 깎임), 브로우보다 낮은 아치형 브리지, 오른쪽 테 바깥 위 카메라 · 왼쪽 LED, "
                     "앞이 높고 뒤로 가늘어지며 귀 쪽에서 꺾이는 넓은 다리(전자부품 내장)"),
 }
@@ -327,7 +328,7 @@ def offset_poly(P, d, n=None):
 
 
 # ------------------------------------------------------------------ CAD
-GM_VERSION = "2"               # 사진형 뿔테(gm) 형상 · 브리지 대칭 하중 — 바꾸면 글래스 템플릿 결과만 다시 계산
+GM_VERSION = "3"               # 사진형 뿔테(gm) 형상 · 브리지 대칭 하중 — 바꾸면 글래스 템플릿 결과만 다시 계산
 
 
 def _rrect(xl, xr, zb, zt, r_tl, r_tr, r_bl, r_br, k=24):
