@@ -212,7 +212,7 @@ async function init(){
   const fg=geo(A.frame);frameCol=new Float32Array(fg.attributes.position.count*3).fill(0.2);fg.setAttribute('color',new THREE.BufferAttribute(frameCol,3));
   frameVi=u32(A.frame_vi);frame=new THREE.Mesh(fg,frameMat);frame.renderOrder=2;scene.add(frame);reg('frame','하우징 · 앞 테 (껍데기)','#2b2f36',frame);
   lens=new THREE.Mesh(geo(A.lens),new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:.35,roughness:.1,depthWrite:false}));lens.renderOrder=3;scene.add(lens);reg('lens','렌즈 (84 · 78)','#a9c8e8',lens);
-  for(const p of A.parts){const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:p.color,roughness:.5,metalness:p.name.startsWith('hinge')?.6:.1}));scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
+  for(const p of A.parts){const wg=p.name.startsWith('wg');const m=new THREE.Mesh(geo(p),new THREE.MeshStandardMaterial({color:wg?0x9fd0ff:p.color,roughness:.15,metalness:p.name.startsWith('hinge')?.6:.1,transparent:wg,opacity:wg?.22:1,depthWrite:!wg}));if(wg)m.renderOrder=4;scene.add(m);parts.push(m);reg(p.name,p.ko,p.color,m);}
   cuPos=f32(A.wall);const n=A.n_wall,bg=new THREE.BoxGeometry(A.h*.98,A.h*.98,A.h*.98);
   cuMesh=new THREE.InstancedMesh(bg,new THREE.MeshStandardMaterial({color:0xe08a3c,roughness:.35,metalness:.6,emissive:0x3a1a00}),n);cuMesh.renderOrder=1;scene.add(cuMesh);reg('cu','구리 방열 시트 (310)','#e08a3c',cuMesh);
   setRho(null);size();setView('L');
