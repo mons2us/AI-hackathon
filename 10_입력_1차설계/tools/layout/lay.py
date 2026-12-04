@@ -28,7 +28,10 @@ class Model:
         self.depth = np.where(tm, np.round((np.abs(self.X) - self.axmin)/H), -1).astype(int)   # 머리 쪽 면에서 몇 번째 칸
     def temple(self, side, y0, y1):
         return self.tm & (np.sign(self.X) == side) & (self.Y >= y0) & (self.Y < y1)
-    def solve(self, sources, sheet=None):
+    HEAD = dict(T=34.0, h=50.0, y0=15.0, y1=95.0)      # 가정: 피부 34 °C, 관자놀이~귀 앞 다리 안쪽 면이 가볍게 닿음 50 W/m²K (견고성 확인 범위 0–200)
+    def contact(self):
+        return self.tm & (self.depth == 0) & (self.Y >= self.HEAD['y0']) & (self.Y <= self.HEAD['y1'])
+    def solve(self, sources, sheet=None, head=True):
         """sources: [(mask, W)], sheet: dict(side, y0, y1, t) — 흑연 시트 (다리 안쪽 면에서 한 칸 안)."""
         occ = self.occ; n = occ.sum()
         k = np.where(occ, G.K_FRAME, 0.0)
@@ -57,6 +60,9 @@ class Model:
             for end in (0, -1):
                 sl = [slice(None)]*3; sl[ax_] = end
                 i = self.idx[tuple(sl)][occ[tuple(sl)]]; np.add.at(diag, i, G.H_CONV*hm*hm)
+        if head:                                          # 머리 접촉: 안쪽 면 칸 → 피부 (T_skin) 로 열이 빠짐
+            ic = self.idx[self.contact()]; gc = self.HEAD['h']*hm*hm
+            np.add.at(diag, ic, gc); rhs[ic] += gc*(self.HEAD['T'] - G.T_AMB)
         for m, W in sources:
             i = self.idx[m]; rhs[i] += W/len(i)
         K = sp.csr_matrix((np.r_[np.concatenate(vals), diag], (np.r_[np.concatenate(rows), np.arange(n)], np.r_[np.concatenate(cols), np.arange(n)])), shape=(n, n))
