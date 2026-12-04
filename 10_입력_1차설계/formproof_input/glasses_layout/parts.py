@@ -31,15 +31,13 @@ def lat_range(p, y):
     return -p['th']/2, p['th']/2
 
 def placed(lay, swap=False):
-    """lay: {name: y_center} — 옮긴 부품 위치 반영한 부품표. 높이(z)는 하우징 높이에 비례해 늘이고 줄임.
+    """lay: {name: y_center} — 옮긴 부품 위치 반영한 부품표. 부품 크기 · 높이는 그대로 (하우징이 부품을 감쌈).
     swap=True: 왼쪽 하우징에서 기판(62)과 배터리(60)의 자리를 바꿈 (기판 = 바깥 벽, 배터리 = 머리 쪽 벽)."""
     out = {}
     for n, p in PARTS.items():
         q = dict(p)
         if n in lay:
             L = p['y'][1] - p['y'][0]; q['y'] = (lay[n] - L/2, lay[n] + L/2)
-        zc0, hz0, zc, hz = GM.zmap(0.5*(q['y'][0] + q['y'][1]))
-        q['z'] = tuple(zc + (z - zc0)*hz/hz0 for z in p['z'])
         out[n] = q
     if swap:
         out['board']['lat'] = 'out'; out['cpu']['lat'] = 'out'; out['cell60']['lat'] = 'in'

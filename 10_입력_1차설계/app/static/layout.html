@@ -134,15 +134,15 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
       <div class="note" id="eNote">초기 설계: 특허 구조를 3D 로 만들고 온도를 계산합니다</div></div>
     <div class="card prod" id="cProd"><h2><i>i</i>참고: 실제 제품 (추정)</h2><div class="sub" id="prodName"></div><ul id="prodSpecs"></ul><div class="note" id="prodNote"></div><div class="note" id="prodLinks"></div></div>
     <div class="card" id="c4"><h2><i>4</i>물리 판정: 특허 구조</h2>
-      <div class="sub">3D 열전도 · 머리 쪽 면은 공기층 · 복사로 피부(34 °C)와 열교환 (가정)</div>
-      <table id="t4"><tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr></table>
+      <div class="sub">3D 열전도 · 머리 쪽 면은 공기층 · 복사로 피부(34 °C)와 열교환 (가정). 특허 310 범위는 목표값(머리 쪽 + 0.5 × 기기 최고)이 가장 낮은 것으로</div>
+      <table id="t4"><tr><th>경우</th><th>머리 쪽 면</th><th>기기 최고</th><th>배터리 60</th></tr></table>
       <div class="log" id="sweep"></div>
     </div>
     <div class="card" id="c5"><h2><i>5</i>형상 · 배치 탐색 (물리 AI)</h2>
       <div class="sub">하우징 형상 5 값(길이 · 높이 · 너비 · 앞쪽 머리 간격 · 뒤 배터리 칸, 특허 대비 ±20%) + 기판 · 배터리 60 위치 · 자리 바꿈. 3D 열계산 결과로 학습한 신경망 5 개가 예측</div>
       <canvas id="scat" width="680" height="300" style="width:100%;height:150px;display:block;background:#111821;border-radius:8px"></canvas>
       <div class="note" id="aiInfo">—</div>
-      <table id="aiTab" style="margin-top:6px"><tr><th>후보</th><th>예측</th><th>실제 계산</th><th>무게</th></tr></table>
+      <table id="aiTab" style="margin-top:6px"><tr><th>후보</th><th>머리 쪽 예측</th><th>실제</th><th>기기 최고 실제</th><th>무게</th></tr></table>
     </div>
     <div class="card" id="c6"><h2><i>6</i>미분 최적화 (adjoint)</h2>
       <div class="sub" id="optSub">고른 형상에서: 하우징 안쪽 벽의 구리 유무 + 기판 · 배터리 60 위치. 구리 질량 0.4 g 고정 (가정)</div>
@@ -150,13 +150,13 @@ body.embed .grid{grid-template-columns:minmax(0,1fr) 360px}
       <div class="kpi">
         <div><small>머리 쪽 면 최고</small><b class="mono" id="kSkin">—</b></div>
         <div><small>배터리 60 최고 (한도 45 °C, 가정)</small><b class="mono" id="kBatt">—</b></div>
-        <div><small>구리 두께 · 면적</small><b class="mono cu" id="kCu">—</b></div>
-        <div><small>기판 62 · 배터리 60 위치 (y 중심)</small><b class="mono" id="kLay">—</b></div>
+        <div><small>기기 전체 최고 (프로세서)</small><b class="mono" id="kMax">—</b></div>
+        <div><small>구리 두께 · 기판 · 배터리 위치</small><b class="mono cu" id="kCu" style="font-size:15px">—</b></div>
       </div>
     </div>
     <div class="card" id="c7"><h2><i>7</i>정밀 판정 (0.5 mm 격자)</h2>
       <div class="sub">최적화는 1 mm 격자. 시트를 0/1 로 확정하고 8 배 고운 격자로 다시 계산</div>
-      <table id="t6"><tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr></table>
+      <table id="t6"><tr><th>경우 (0.5 mm)</th><th>머리 쪽</th><th>기기 최고</th><th>바깥 면</th><th>배터리</th></tr></table>
     </div>
     <div class="card" id="c8"><h2><i>8</i>결과</h2>
       <div id="res" class="sub">계산을 실행하면 여기에 특허 대비 결과가 나옵니다.</div>
@@ -268,18 +268,18 @@ function show(fr,keep){cur=fr;setScene(fr.sc||0);const r=fr.rho?u8(fr.rho):null;
   if(fr.parts){lastParts=fr.parts;}const ps=fr.parts||fr._parts;if(ps)setMoving(ps);
   const L={none:'시트 없음 · 특허 배치',patent_sweep:'특허 구조 범위 훑기',patent:'특허 구조 (공정 기준)',opt:'미분 최적화 진행',final:'최적 (형상 + 배치 + 시트)'};
   $('vst').textContent=(L[fr.tag]||fr.tag)+(fr.tag==='opt'?` ${fr.rec.it} / ${fr.rec.iters}`:'');
-  $('vnt').textContent=`머리 쪽 면 ${fr.rec.skin.toFixed(2)} °C · 배터리 60 ${fr.rec.batt.toFixed(2)} °C`+(fr.rec.t_um?` · 구리 ${fr.rec.t_um} µm`:'')+(fr.rec.label?` · ${fr.rec.label}`:'');}
+  $('vnt').textContent=`머리 쪽 면 ${fr.rec.skin.toFixed(2)} °C · 기기 최고 ${(fr.rec.tmax??fr.rec.cpu).toFixed(2)} °C · 배터리 60 ${fr.rec.batt.toFixed(2)} °C`+(fr.rec.t_um?` · 구리 ${fr.rec.t_um} µm`:'')+(fr.rec.label?` · ${fr.rec.label}`:'');}
 function addFrame(e){e.sc=recvSc;e._parts=e.parts||lastParts;if(e.parts)lastParts=e.parts;frames.push(e);const s=$('slider');s.max=frames.length-1;s.disabled=false;
   if(+s.value>=frames.length-2||live){s.value=frames.length-1;show(e);$('sltxt').textContent=`프레임 ${frames.length} 개`;}
   if(e.tag==='none'){F.none=e;row4('시트 없음',e.rec);setStep(3);}
-  if(e.tag==='patent_sweep'){const d=document.createElement('div');d.textContent=`${e.rec.i}. ${e.rec.label}: ${e.rec.skin.toFixed(2)} °C`;$('sweep').prepend(d);}
+  if(e.tag==='patent_sweep'){const d=document.createElement('div');d.textContent=`${e.rec.i}. ${e.rec.label}: 머리 쪽 ${e.rec.skin.toFixed(1)} · 기기 최고 ${(e.rec.tmax??e.rec.cpu).toFixed(1)} °C`;$('sweep').prepend(d);}
   if(e.tag==='patent'){F.patent=e;row4('특허 구조 (가장 좋은 범위)',e.rec,true);}
   if(e.tag==='opt'){if(e.rec.it===0)setStep(5);H.push(e.rec);drawCurve();kpi(e.rec);}
   if(e.tag==='final'){F.final=e;}}
 $('slider').oninput=e=>{const fr=frames[+e.target.value];if(fr){show(fr);$('sltxt').textContent=`${+e.target.value+1} / ${frames.length}`;}};
-function row4(name,r,b){$('t4').innerHTML+=`<tr><td>${b?'<b>'+name+'</b>':name}</td><td class="mono">${r.skin.toFixed(2)}</td><td class="mono">${r.batt.toFixed(2)}</td></tr>`;}
-function kpi(r){$('kSkin').textContent=r.skin.toFixed(2)+' °C';$('kBatt').textContent=r.batt.toFixed(2)+' °C';
-  $('kCu').textContent=`${r.t_um} µm · ${(r.area/100).toFixed(0)} cm²`;$('kLay').textContent=`${r.lay.board} · ${r.lay.cell60}`;}
+function row4(name,r,b){$('t4').innerHTML+=`<tr><td>${b?'<b>'+name+'</b>':name}</td><td class="mono">${r.skin.toFixed(2)}</td><td class="mono">${(r.tmax??r.cpu).toFixed(2)}</td><td class="mono">${r.batt.toFixed(2)}</td></tr>`;}
+function kpi(r){$('kSkin').textContent=r.skin.toFixed(2)+' °C';$('kBatt').textContent=r.batt.toFixed(2)+' °C';$('kMax').textContent=(r.tmax??r.cpu).toFixed(2)+' °C';
+  $('kCu').textContent=`${r.t_um} µm · y ${Math.round(r.lay.board)} · ${Math.round(r.lay.cell60)}`;}
 let H=[];
 function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.height;g.clearRect(0,0,W,Hh);
   const lo=34,hi=48,X=i=>50+(W-70)*i/Math.max(1,(H[0]?H[0].iters:72)),Y=v=>Hh-34-(Hh-50)*(v-lo)/(hi-lo);
@@ -288,38 +288,39 @@ function drawCurve(){const c=$('curve'),g=c.getContext('2d'),W=c.width,Hh=c.heig
   g.fillText('반복',W-60,Hh-6);
   if(F.patent){g.setLineDash([10,8]);g.strokeStyle='#ffc04d';g.lineWidth=2;g.beginPath();g.moveTo(50,Y(F.patent.rec.skin));g.lineTo(W-14,Y(F.patent.rec.skin));g.stroke();g.setLineDash([]);
     g.fillStyle='#ffc04d';g.fillText('특허 구조 '+F.patent.rec.skin.toFixed(1),W-230,Y(F.patent.rec.skin)-8);}
-  const line=(k,col)=>{g.strokeStyle=col;g.lineWidth=3;g.beginPath();H.forEach((r,i)=>{i?g.lineTo(X(r.it),Y(r[k])):g.moveTo(X(r.it),Y(r[k]))});g.stroke();};
-  line('batt','#8fb3ff');line('skin','#2bd197');
-  g.fillStyle='#2bd197';g.fillText('머리 쪽 면',60,24);g.fillStyle='#8fb3ff';g.fillText('배터리 60',190,24);}
+  const line=(k,col)=>{if(!H.length||H[0][k]==null)return;g.strokeStyle=col;g.lineWidth=3;g.beginPath();H.forEach((r,i)=>{i?g.lineTo(X(r.it),Y(r[k])):g.moveTo(X(r.it),Y(r[k]))});g.stroke();};
+  line('batt','#8fb3ff');line('tmax','#ff6b78');line('skin','#2bd197');
+  g.fillStyle='#2bd197';g.fillText('머리 쪽 면',60,24);g.fillStyle='#ff6b78';g.fillText('기기 최고',190,24);g.fillStyle='#8fb3ff';g.fillText('배터리 60',310,24);}
 // ---------- 물리 AI (형상 · 배치 탐색)
 let AI={pts:null,test:null,checks:[]};
 function aiEvent(e){
   if(e.kind==='ai_data'){AI.pts=e.pts;AI.patent=e.patent;$('aiInfo').textContent=e.src;setStep(4);drawScat();}
-  if(e.kind==='ai_model'){AI.test=e.test;const t=e.test;$('aiInfo').textContent=`${$('aiInfo').textContent} · 신경망 ${e.models} 개 학습 ${e.seconds} s · 처음 보는 ${t.n_test} 개 검증: 머리 쪽 면 오차 평균 ${t.mae[0].toFixed(2)} °C (R² ${t.r2[0].toFixed(2)}), 배터리 ${t.mae[1].toFixed(2)} °C (R² ${t.r2[1].toFixed(2)}), 무게 ${t.mae[2].toFixed(2)} g`;}
-  if(e.kind==='ai_search'){$('aiInfo').textContent+=` · 후보 ${e.n.toLocaleString()} 개를 ${e.seconds} s 에 예측, 조건(무게 ≤ 특허 · 배터리 ≤ 한도) 충족 ${e.n_ok.toLocaleString()} 개 → 상위 ${e.picks.length} 개 실제 계산`;}
-  if(e.kind==='ai_check'){AI.checks.push(e);$('aiTab').innerHTML+=`<tr><td>${e.i+1}${e.x.swap?' <span class="tag b">자리 바꿈</span>':''}</td><td class="mono">${e.pred.skin.toFixed(1)}</td><td class="mono"><b>${e.real.skin.toFixed(1)}</b> °C</td><td class="mono">${e.real.mass.toFixed(1)} g</td></tr>`;drawScat();}
+  if(e.kind==='ai_model'){AI.test=e.test;const t=e.test;$('aiInfo').textContent=`${$('aiInfo').textContent} · 신경망 ${e.models} 개 학습 ${e.seconds} s · 처음 보는 ${t.n_test} 개 검증 오차 평균: 머리 쪽 면 ${t.mae[0].toFixed(2)} °C (R² ${t.r2[0].toFixed(2)}), 기기 최고 ${(t.mae[3]??0).toFixed(2)} °C (R² ${(t.r2[3]??0).toFixed(2)}), 배터리 ${t.mae[1].toFixed(2)} °C, 무게 ${t.mae[2].toFixed(2)} g`;}
+  if(e.kind==='ai_search'){$('aiInfo').textContent+=` · 후보 ${e.n.toLocaleString()} 개를 ${e.seconds} s 에 예측, 조건(무게 ≤ 특허 + 한도 · 배터리 ≤ 한도) 충족 ${e.n_ok.toLocaleString()} 개 → 상위 ${e.picks.length} 개 실제 계산`;}
+  if(e.kind==='ai_check'){AI.checks.push(e);$('aiTab').innerHTML+=`<tr><td>${e.i+1}${e.x.swap?' <span class="tag b">자리 바꿈</span>':''}</td><td class="mono">${e.pred.skin.toFixed(1)}</td><td class="mono"><b>${e.real.skin.toFixed(1)}</b></td><td class="mono">${(e.real.tmax??0).toFixed(1)}</td><td class="mono">${e.real.mass.toFixed(1)} g</td></tr>`;drawScat();}
   if(e.kind==='scene'){recvSc=addScene(e);const sh=e.shape;
     $('optSub').textContent=`고른 형상: 하우징 길이 ${(68*sh.len).toFixed(0)} mm · 높이 ${(20*sh.h).toFixed(1)} mm · 너비 ${(8.5*sh.w).toFixed(1)} mm · 앞쪽 머리 간격 +${sh.gap.toFixed(1)} mm · 뒤 칸 ${(19*sh.pod).toFixed(1)} mm${e.swap?' · 기판 ↔ 배터리 60 자리 바꿈':''}. 구리 0.4 g 고정 (가정)`;}
 }
 function drawScat(){const c=$('scat');if(!c)return;const g=c.getContext('2d'),W=c.width,H=c.height;g.clearRect(0,0,W,H);
   g.font='20px sans-serif';g.fillStyle='#6b778a';
-  if(!AI.pts){g.fillText('학습 데이터가 여기에 나옵니다 (가로 = 무게, 세로 = 머리 쪽 면 온도)',20,H/2);return;}
+  if(!AI.pts){g.fillText('학습 데이터가 여기에 나옵니다 (가로 = 무게, 세로 = 목표값)',20,H/2);return;}
   const xs=AI.pts.map(p=>p[1]),ys=AI.pts.map(p=>p[0]);const x0=Math.min(...xs)-.3,x1=Math.max(...xs)+.3,y0=Math.min(...ys)-.5,y1=Math.max(...ys)+.5;
   const X=v=>56+(W-70)*(v-x0)/(x1-x0),Y=v=>H-34-(H-50)*(v-y0)/(y1-y0);
-  g.strokeStyle='#273244';for(let v=Math.ceil(y0);v<=y1;v+=2){g.beginPath();g.moveTo(56,Y(v));g.lineTo(W-14,Y(v));g.stroke();g.fillText(v+'°',6,Y(v)+7);}
-  g.fillText('무게 g →',W-110,H-6);g.fillText(x0.toFixed(0),56,H-6);
+  g.strokeStyle='#273244';for(let v=Math.ceil(y0);v<=y1;v+=2){g.beginPath();g.moveTo(56,Y(v));g.lineTo(W-14,Y(v));g.stroke();g.fillText(v,6,Y(v)+7);}
+  g.fillText(x0.toFixed(0)+' g',56,H-6);
   for(const p of AI.pts){g.fillStyle=p[3]?'rgba(143,179,255,.55)':'rgba(43,209,151,.45)';g.fillRect(X(p[1])-2.5,Y(p[0])-2.5,5,5);}
   if(AI.patent){const [ty,tx]=AI.patent;g.strokeStyle='#ffc04d';g.lineWidth=2;g.setLineDash([8,6]);g.beginPath();g.moveTo(X(tx),16);g.lineTo(X(tx),H-34);g.stroke();g.setLineDash([]);
     g.fillStyle='#ffc04d';g.beginPath();g.arc(X(tx),Y(ty),7,0,7);g.fill();g.fillText('특허',X(tx)+10,Y(ty)-8);}
-  for(const c2 of AI.checks){g.strokeStyle='#ff6b78';g.lineWidth=3;g.beginPath();g.arc(X(c2.real.mass),Y(c2.real.skin),8,0,7);g.stroke();}
+  for(const c2 of AI.checks){g.strokeStyle='#ff6b78';g.lineWidth=3;g.beginPath();g.arc(X(c2.real.mass),Y(c2.real.J??c2.real.skin),8,0,7);g.stroke();}
+  g.fillStyle='#6b778a';g.fillText('세로 = 머리 쪽 + 0.5 × 기기 최고 (°C)',W-380,H-6);
   g.fillStyle='rgba(43,209,151,.9)';g.fillText('■ 특허 자리',60,24);g.fillStyle='rgba(143,179,255,.9)';g.fillText('■ 기판 ↔ 배터리 바꿈',200,24);g.fillStyle='#ff6b78';g.fillText('○ AI 후보 (실제 계산)',430,24);}
 // ---------- 실행
 const EMB=/[?&]embed=1/.test(location.search);let PARAMS={};
 function tell(m){if(EMB&&parent!==window)parent.postMessage(Object.assign({fp:1},m),'*');}
 async function run(mode){
   const btns=['bLive','bReplay','eOpt','eRep'];btns.forEach(i=>$(i).disabled=true);
-  frames=[];F={};lastParts=null;H=[];recvSc=0;setScene(0);AI={pts:null,test:null,checks:[]};$('aiTab').innerHTML='<tr><th>후보</th><th>예측</th><th>실제 계산</th><th>무게</th></tr>';$('aiInfo').textContent='—';drawScat();$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
-  $('t6').innerHTML='<tr><th>경우</th><th>1 mm</th><th>0.5 mm</th></tr>';$('res').textContent='계산 중…';drawCurve();
+  frames=[];F={};lastParts=null;H=[];recvSc=0;setScene(0);AI={pts:null,test:null,checks:[]};$('aiTab').innerHTML='<tr><th>후보</th><th>머리 쪽 예측</th><th>실제</th><th>기기 최고 실제</th><th>무게</th></tr>';$('aiInfo').textContent='—';drawScat();$('t4').innerHTML='<tr><th>경우</th><th>머리 쪽 면</th><th>기기 최고</th><th>배터리 60</th></tr>';$('sweep').innerHTML='';
+  $('t6').innerHTML='<tr><th>경우 (0.5 mm)</th><th>머리 쪽</th><th>기기 최고</th><th>바깥 면</th><th>배터리</th></tr>';$('res').textContent='계산 중…';drawCurve();
   setStep(1);tell({step:mode==='initial'?2:3,busy:true});
   const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,params:PARAMS})})).json();
   live=r.mode!=='replay';$('vtag').style.display=live?'none':'';$('vtag').textContent='저장된 계산 재생';
@@ -338,33 +339,34 @@ async function run(mode){
 }
 let HAS_MEMO=false;
 function finishInitial(rep){const R0=rep.result;HAS_MEMO=!!rep.has_memo;
-  $('res').innerHTML=`특허 구조 그대로: 머리 쪽 면 <b>${R0.patent.skin.toFixed(1)} °C</b> · 배터리 60 ${R0.patent.batt.toFixed(1)} °C (구리 ${R0.params.cu_g} g). 물리 기반 최적화를 실행하면 같은 구리 양에서 더 좋은 배치를 찾습니다.`;
+  $('res').innerHTML=`특허 구조 그대로: 머리 쪽 면 <b>${R0.patent.skin.toFixed(1)} °C</b> · 기기 최고 ${R0.patent.tmax.toFixed(1)} °C · 바깥 면 ${R0.patent.outer.toFixed(1)} °C · 배터리 60 ${R0.patent.batt.toFixed(1)} °C (구리 ${R0.params.cu_g} g). 물리 기반 최적화를 실행하면 같은 구리 양에서 더 좋은 배치를 찾습니다.`;
   $('eNote').textContent=`초기 설계 계산 ${R0.elapsed_s} s · 다음: 물리 기반 최적화 (실시간 약 1~2 분)`+(HAS_MEMO?' · 같은 사양 저장본 있음':'');
   setStep(3);sb('초기 설계 완료',false);if(F.patent)show(F.patent);tell({step:2,done:true,patent:R0.patent});}
 function finish(rep){const R0=rep.result,p=R0.patent,o=R0.opt_binary,fi=R0.fine||{},ss=R0.same_shape,op=R0.opt;
-  const fv=k=>fi[k]?fi[k].skin.toFixed(2):'–';
-  if(fi.opt){$('t6').innerHTML+=[['시트 없음 (특허 구조)',R0.none.skin,'none'],['특허 구조',p.skin,'patent'],['형상 그대로 · 배치 + 시트 최적',ss.skin,'same_shape'],['형상 + 배치 + 시트 최적',o.skin,'opt']]
-     .map(r=>`<tr><td>${r[0]}</td><td class="mono">${r[1].toFixed(2)}</td><td class="mono"><b>${fv(r[2])}</b></td></tr>`).join('')+
-    `<tr><td class="l" colspan=3>격자 ${fi.cells.toLocaleString()} 칸 (특허 형상 기준) · 배터리 60: 특허 ${fi.patent.batt.toFixed(1)} → 최적 ${fi.opt.batt.toFixed(1)} °C · 프로세서 ${fi.patent.cpu.toFixed(1)} → ${fi.opt.cpu.toFixed(1)} °C</td></tr>`;}
-  const P0=fi.patent?fi.patent.skin:p.skin,P1=fi.opt?fi.opt.skin:o.skin,d=P0-P1,sh=op.shape;
+  const f=(k,q)=>fi[k]&&fi[k][q]!=null?fi[k][q].toFixed(1):'–';
+  if(fi.opt){$('t6').innerHTML+=[['시트 없음',' none'],['특허 구조','patent'],['형상 그대로 · 배치 + 시트 최적','same_shape'],['형상 + 배치 + 시트 최적','opt']]
+     .map(r=>{const k=r[1].trim();return `<tr><td>${r[0]}</td><td class="mono"><b>${f(k,'skin')}</b></td><td class="mono">${f(k,'tmax')}</td><td class="mono">${f(k,'outer')}</td><td class="mono">${f(k,'batt')}</td></tr>`}).join('')+
+    `<tr><td class="l" colspan=5>격자 ${fi.cells.toLocaleString()} 칸 (특허 형상 기준). 기기 최고 = 프로세서 54. 1 mm 계산: 특허 ${p.skin.toFixed(1)} → 최적 ${o.skin.toFixed(1)} °C (머리 쪽)</td></tr>`;}
+  const dd=k=>(fi.patent[k]-fi.opt[k]).toFixed(1),sh=op.shape;
   const pct=(v,b)=>`${v>=b?'+':''}${((v/b-1)*100).toFixed(0)}%`;
-  $('res').innerHTML=`<div class="big">${P0.toFixed(1)} → <span style="color:var(--green)">${P1.toFixed(1)} °C</span></div>
-   <div>머리 쪽 면 최고 온도 <b>${d.toFixed(1)} °C 낮음</b> (특허 구조 대비, 구리 ${R0.cu_g} g 같게, 무게 ${p.mass} → ${op.mass} g, 정밀 판정 기준)</div>
-   <table style="margin-top:8px"><tr><th>단계</th><th>머리 쪽 면 (0.5 mm)</th></tr>
-   <tr><td>특허 구조 그대로</td><td class="mono">${fv('patent')}</td></tr>
-   <tr><td>형상 그대로, 배치 + 시트만 미분 최적화</td><td class="mono">${fv('same_shape')}</td></tr>
-   <tr><td>물리 AI 가 고른 형상 · 배치 + 미분 최적화</td><td class="mono"><b>${fv('opt')}</b></td></tr></table>
+  $('res').innerHTML=`<div class="big">${f('patent','skin')} → <span style="color:var(--green)">${f('opt','skin')} °C</span></div>
+   <div>머리 쪽 면 ${dd('skin')} °C · 기기 최고(프로세서) ${dd('tmax')} °C · 바깥 면 ${dd('outer')} °C · 배터리 ${dd('batt')} °C 낮음 (특허 구조 대비, 구리 ${R0.cu_g} g 같게, 무게 ${p.mass} → ${op.mass} g, 정밀 판정)</div>
+   <table style="margin-top:8px"><tr><th>단계 (0.5 mm)</th><th>머리 쪽</th><th>기기 최고</th></tr>
+   <tr><td>특허 구조 그대로</td><td class="mono">${f('patent','skin')}</td><td class="mono">${f('patent','tmax')}</td></tr>
+   <tr><td>형상 그대로, 배치 + 시트만 미분 최적화</td><td class="mono">${f('same_shape','skin')}</td><td class="mono">${f('same_shape','tmax')}</td></tr>
+   <tr><td>물리 AI 가 고른 형상 · 배치 + 미분 최적화</td><td class="mono"><b>${f('opt','skin')}</b></td><td class="mono"><b>${f('opt','tmax')}</b></td></tr></table>
    <table style="margin-top:8px"><tr><th>형상</th><th>특허</th><th>최적</th></tr>
    <tr><td>앞 하우징 길이</td><td class="mono">68 mm</td><td class="mono">${(68*sh.len).toFixed(0)} mm (${pct(sh.len,1)})</td></tr>
    <tr><td>하우징 높이</td><td class="mono">20 mm</td><td class="mono">${(20*sh.h).toFixed(1)} mm (${pct(sh.h,1)})</td></tr>
    <tr><td>하우징 너비</td><td class="mono">8.5 mm</td><td class="mono">${(8.5*sh.w).toFixed(1)} mm</td></tr>
    <tr><td>앞쪽 머리 간격</td><td class="mono">0</td><td class="mono">+${sh.gap.toFixed(1)} mm</td></tr>
    <tr><td>뒤 배터리 칸 높이</td><td class="mono">19 mm</td><td class="mono">${(19*sh.pod).toFixed(1)} mm (${pct(sh.pod,1)})</td></tr>
-   <tr><td>기판 62 · 배터리 60</td><td class="l">머리 쪽 기판 · 바깥 배터리 (y 48 · 40)</td><td class="l">${op.swap?'머리 쪽 배터리 · 바깥 기판':'그대로'} (y ${op.lay.board.toFixed(0)} · ${op.lay.cell60.toFixed(0)})</td></tr></table>
-   <div class="note">하우징을 높게 · 앞쪽을 머리에서 띄우고(표면적 · 간격), 뒤 배터리 칸을 줄여 무게를 맞춤. 기판을 바깥 벽에, 배터리를 머리 쪽에 둬 프로세서 열이 머리에서 먼 쪽으로 빠짐 (대신 프로세서 온도는 ${fi.patent?fi.patent.cpu.toFixed(0):''} → ${fi.opt?fi.opt.cpu.toFixed(0):''} °C).</div>
-   <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열, 재료 열전도율, 머리 쪽 열교환, 부품 사이 0.3 mm 공기층, 구리 0.4 g, 형상 범위 ±20%. 특허에는 수치가 없음. 무게는 형상 비교용 모델 값 (실제 제품 약 90 g).</div>
+   <tr><td>기판 62 · 배터리 60</td><td class="l">y 48 · 40</td><td class="l">${op.swap?'자리 바꿈, ':''}y ${op.lay.board.toFixed(0)} · ${op.lay.cell60.toFixed(0)}</td></tr></table>
+   <div class="note">목표 = 머리 쪽 면 최고 + ${R0.w_all} × 기기 전체 최고. 부품 크기 · 배터리 용량은 그대로, 무게 ≤ 특허 + ${(R0.mass_max-p.mass).toFixed(0)} g, 배터리 60 ≤ ${R0.params?R0.params.t_batt:45} °C.</div>
+   <div class="note">가정: 앞 테 너비 153 mm, 부품 무게 · 발열, 재료 열전도율, 머리 쪽 열교환, 부품 사이 0.3 mm 공기층, 구리 0.4 g, 형상 범위. 특허에는 수치가 없음. 절대 온도는 측정 · 상용 툴로 확인 필요.</div>
    <div class="note">${rep.mode==='replay'?'저장된 계산 재생 ('+(rep.saved||'')+' 계산)':'방금 이 컴퓨터에서 계산'} · 걸린 시간 ${R0.elapsed_s} s</div>`;
-  setStep(7);sb(`끝 · 특허 대비 ${d.toFixed(1)} °C 낮음`,false);tell({step:3,done:true,delta:d});
+  const d=fi.patent.skin-fi.opt.skin;
+  setStep(7);sb(`끝 · 특허 대비 머리 쪽 ${d.toFixed(1)} °C · 기기 최고 ${dd('tmax')} °C 낮음`,false);tell({step:3,done:true,delta:d});
   if(F.final){show(F.final);$('slider').value=frames.indexOf(F.final);}
 }
 let cmpState=0,cmpT=null;

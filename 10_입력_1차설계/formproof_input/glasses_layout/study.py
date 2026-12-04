@@ -5,7 +5,7 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
-VERSION = 'glasses-layout-v2b'
+VERSION = 'glasses-layout-v3'
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -138,12 +138,13 @@ def run(on_event, iters=72, fine=True, params=None, initial=False):
     params: 설계 사양에서 고친 값 (프로세서 · 프로젝터 발열, 구리 질량, 배터리 한도). initial=True 면 특허 구조 판정까지만 (초기 설계 단계)."""
     from . import patent as PA
     p = PA.params(params)
-    old = (PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT)
-    PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT = p['cpu_W'], p['proj_W'], p['cu_g'], p['t_batt']
+    old = (PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL)
+    PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL = p['cpu_W'], p['proj_W'], p['cu_g'], p['t_batt'], p['w_all']
     try:
         return _run(on_event, iters, fine, p, initial)
     finally:
-        PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT = old
+        PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL = old
+        GM.set_shape()
 
 def _run(on_event, iters, fine, params, initial):
     t0 = time.time()
@@ -157,18 +158,19 @@ def _run(on_event, iters, fine, params, initial):
                       parts=moving_parts(lay, swap) if lay is not None else None))
     # ④ 물리 판정: 시트 없음 → 특허 구조 (범위 · 면 조합 훑기, 같은 구리 질량)
     z = np.zeros(len(M.wcell)); S = pb.solve(lay0, z, 0.05, adj=False)
-    base = dict(skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2))
+    KEYS = ('skin', 'batt', 'cpu', 'tmax', 'outer', 'board', 'proj', 'skin_temple', 'J')
+    base = {k_: round(S[k_], 2) for k_ in KEYS}
     frame('none', dict(label='시트 없음 (특허 배치)', **base), z, S, lay0)
     best = None; k = 0
     for y0 in (12, 20, 28):
-        for y1 in (62, 70, 78):
+        for y1 in (56, 64, 72):
             for faces in (('in', 'out'), ('in',), ('out',)):
                 r = OP.patent_sheet(pb, y0, y1, faces=faces); t = OP.t_for_mass(M, r)
                 if not (OP.T_MIN <= t <= OP.T_MAX): continue
                 S = pb.solve(lay0, r, t, adj=False); k += 1
-                rec = dict(label=f'특허 310 직사각형 {y0}–{y1} mm · {"머리 쪽+바깥" if len(faces) == 2 else ("머리 쪽" if faces[0] == "in" else "바깥")} 벽', skin=round(S['skin'], 2),
-                           batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1), i=k)
-                if best is None or S['skin'] < best[0]['skin']:
+                rec = dict(label=f'특허 310 직사각형 {y0}–{y1} mm · {"머리 쪽+바깥" if len(faces) == 2 else ("머리 쪽" if faces[0] == "in" else "바깥")} 벽',
+                           t_um=round(t*1e3, 1), i=k, **{k_: round(S[k_], 2) for k_ in KEYS})
+                if best is None or S['J'] < best[0]['J']:
                     best = (rec, r, t, faces, (y0, y1))
                 frame('patent_sweep', rec, r, S, None)
     prec, prho, pt, pfaces, prng = best
@@ -176,11 +178,11 @@ def _run(on_event, iters, fine, params, initial):
     frame('patent', dict(prec, label='특허 구조 (같은 구리 질량에서 가장 좋은 범위)'), prho, S, lay0)
     if initial:
         return dict(version=VERSION, params=params, initial=True, none=base,
-                    patent=dict(range=list(prng), faces=list(pfaces), **{k_: prec[k_] for k_ in ('skin', 'batt', 'cpu', 't_um')}),
+                    patent=dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS}),
                     elapsed_s=round(time.time() - t0, 1))
-    patent_rec = dict(range=list(prng), faces=list(pfaces), **{k_: prec[k_] for k_ in ('skin', 'batt', 'cpu', 't_um')})
-    mass0 = M.mass(OP.CU_G)
-    out = dict(version=VERSION, params=params, patent=dict(patent_rec, mass=round(mass0, 1)), none=base, cu_g=OP.CU_G, iters=iters)
+    patent_rec = dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS})
+    mass0 = M.mass(OP.CU_G); mass_max = mass0 + params['mass_add']
+    out = dict(version=VERSION, params=params, patent=dict(patent_rec, mass=round(mass0, 1)), none=base, cu_g=OP.CU_G, iters=iters, mass_max=round(mass_max, 1), w_all=OP.W_ALL)
     # ⑤-1 형상 · 배치 탐색 (물리 AI)
     from . import ai as AI
     on_event(dict(kind='stage', stage='ai', note='물리 AI: 형상 · 부품 배치 후보를 학습 데이터로 익혀 탐색'))
@@ -197,23 +199,24 @@ def _run(on_event, iters, fine, params, initial):
         with open(fn, 'w', encoding='utf-8') as f:
             json.dump(data, f, default=float)
         src = f'방금 계산한 학습 데이터 {len(data)} 개'
-    pts = [[round(d['y']['skin'], 2), round(d['y']['mass'], 2), round(d['y']['batt'], 2), int(d['x']['swap'])] for d in data if 'error' not in d['y']]
-    on_event(dict(kind='ai_data', n=len(pts), pts=pts, src=src, patent=[prec['skin'], round(mass0, 2)]))
+    pts = [[round(d['y']['skin'] + OP.W_ALL*d['y']['tmax'], 2), round(d['y']['mass'], 2), round(d['y']['batt'], 2), int(d['x']['swap'])] for d in data if 'error' not in d['y']]
+    on_event(dict(kind='ai_data', n=len(pts), pts=pts, src=src, patent=[prec['J'], round(mass0, 2)], mass_max=round(mass_max, 2), w_all=OP.W_ALL))
     ts = time.time(); sur = AI.Surrogate(data); t_train = round(time.time() - ts, 1)
     on_event(dict(kind='ai_model', test=sur.test, seconds=t_train, models=len(sur.models),
                   parity=[[round(float(a_), 2), round(float(b_), 2)] for a_, b_ in zip(sur.Yte[:, 0], sur.Pte[:, 0])]))
-    sr = AI.search(sur, mass_max=mass0, t_batt=OP.T_BATT)
+    sr = AI.search(sur, mass_max=mass_max, t_batt=OP.T_BATT, w_all=OP.W_ALL)
     on_event(dict(kind='ai_search', n=sr['n'], seconds=sr['seconds'], n_ok=sr['n_ok'],
                   picks=[dict(x={k_: round(v_, 3) for k_, v_ in p['x'].items()}, pred={k_: round(v_, 2) for k_, v_ in p['pred'].items()}) for p in sr['picks']]))
     checks = []
     for i, p in enumerate(sr['picks']):
         y = AI.evaluate(p['x'])
-        ok = y['mass'] <= mass0 + 1e-6 and y['batt'] <= OP.T_BATT and y['pen'] <= 20
-        checks.append(dict(i=i, x=p['x'], pred=p['pred'], real=dict(skin=round(y['skin'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2)), ok=ok, lay=y['lay']))
+        ok = y['mass'] <= mass_max + 1e-6 and y['batt'] <= OP.T_BATT and y['pen'] <= 20
+        checks.append(dict(i=i, x=p['x'], pred=p['pred'], real=dict(skin=round(y['skin'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2), tmax=round(y['tmax'], 2),
+                                                                    J=round(y['skin'] + OP.W_ALL*y['tmax'], 2)), ok=ok, lay=y['lay']))
         on_event(dict(kind='ai_check', **{k_: v_ for k_, v_ in checks[-1].items() if k_ != 'lay'}))
     GM.set_shape()
     okc = [c for c in checks if c['ok']] or checks
-    pick = min(okc, key=lambda c: c['real']['skin'])
+    pick = min(okc, key=lambda c: c['real']['J'])
     out['ai'] = dict(n_data=len(pts), src=src, test=sur.test, search=dict(n=sr['n'], seconds=sr['seconds'], n_ok=sr['n_ok']),
                      checks=[{k_: v_ for k_, v_ in c.items() if k_ != 'lay'} for c in checks], pick=pick['i'])
     # ⑤-2 고른 형상에서 미분 최적화 (시트 모양 + 부품 위치)
@@ -227,8 +230,8 @@ def _run(on_event, iters, fine, params, initial):
     R = OP.run(M2, iters=iters, on_frame=onf, log=None, lay0=pick['lay'])
     pb2 = R['pb']; opt_rho = (R['rho'] > 0.5).astype(float); opt_lay = R['lay']
     tb = OP.t_for_mass(M2, opt_rho); S = pb2.solve(opt_lay, opt_rho, tb, adj=False)
-    out['opt_binary'] = dict(skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(tb*1e3, 1))
-    out['opt'] = dict(lay=opt_lay, shape=shape, swap=swap, mass=round(M2.mass(OP.CU_G), 1), **{k_: R['hist'][-1][k_] for k_ in ('skin', 'batt', 'cpu', 't_um', 'area')})
+    out['opt_binary'] = dict(t_um=round(tb*1e3, 1), **{k_: round(S[k_], 2) for k_ in KEYS})
+    out['opt'] = dict(lay=opt_lay, shape=shape, swap=swap, mass=round(M2.mass(OP.CU_G), 1), **{k_: R['hist'][-1][k_] for k_ in ('skin', 'batt', 'cpu', 'tmax', 't_um', 'area')})
     frame('final', dict(label='최적 (형상 + 배치 + 0/1 시트)', **out['opt_binary']), opt_rho, S, opt_lay, swap)
     on = opt_rho > 0.5; sd = np.sign(pb2.Xw)
     out['sheet_where'] = [dict(side='왼쪽' if s_ < 0 else '오른쪽', face=nm, cells=int((on & (sd == s_) & mm).sum()))
@@ -238,7 +241,7 @@ def _run(on_event, iters, fine, params, initial):
     GM.set_shape(); M1 = MD.Model(1.0)
     R1 = OP.run(M1, iters=iters, on_frame=None, log=None)
     r1 = (R1['rho'] > 0.5).astype(float); t1 = OP.t_for_mass(M1, r1); S1 = R1['pb'].solve(R1['lay'], r1, t1, adj=False)
-    out['same_shape'] = dict(skin=round(S1['skin'], 2), batt=round(S1['batt'], 2), lay=R1['lay'])
+    out['same_shape'] = dict(lay=R1['lay'], **{k_: round(S1[k_], 2) for k_ in KEYS})
     if fine:
         on_event(dict(kind='stage', stage='verify', note='정밀 판정: 0.5 mm 격자 (약 50만 칸) 로 다시 계산'))
         v = {}

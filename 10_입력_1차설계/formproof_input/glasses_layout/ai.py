@@ -5,6 +5,7 @@ import os, json, time, numpy as np
 from . import geom as GM, model as MD, opt as OP, parts as PT
 
 FEAT = ['len', 'h', 'w', 'gap', 'pod', 'board', 'cell60', 'swap']
+OUT = ['skin', 'batt', 'mass', 'tmax']                 # 머리 쪽 면 최고 · 배터리 60 · 무게 · 기기 전체 최고
 FEAT_KO = dict(len='앞 하우징 길이', h='하우징 높이', w='하우징 너비', gap='앞쪽 머리 간격', pod='뒤 배터리 칸 높이',
                board='기판 62 위치', cell60='배터리 60 위치', swap='기판 ↔ 배터리 자리')
 
@@ -28,7 +29,7 @@ def evaluate(x, h=1.0):
     T = MD.T_AMB + spsolve(K, M.rhs(q))
     pen = int((M.headgap[M.occ] < -0.3).sum())
     return dict(skin=float(T[M.contact_cells].max()), batt=float(T[own == 'cell60'].max()), cpu=float(T[own == 'cpu'].max()),
-                mass=M.mass(OP.CU_G), lay=lay, pen=pen)
+                tmax=float(T.max()), outer=float(T[M.outer_cells].max()), mass=M.mass(OP.CU_G), lay=lay, pen=pen)
 
 def lhs(n, rng):
     """라틴 하이퍼큐브 표본: 형상 5 값 + 위치 2 값 (0..1) + 자리 바꿈 (0/1)."""
@@ -51,7 +52,7 @@ def dataset(n, on_sample=None, seed=0, procs=None):
     rng = np.random.default_rng(seed)
     X = lhs(n, rng)
     # 특허 형상 · 특허 배치도 넣어 둠 (기준점)
-    X[0] = dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0, board=(48 - 34)/(56 - 34), cell60=(40 - 30)/(60 - 30), swap=0.0)
+    X[0] = dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0, board=1.0, cell60=(40 - 30)/(52 - 30), swap=0.0)   # 특허 (기판 48 = 범위 끝)
     out = []
     if procs > 1:
         from multiprocessing import get_context
@@ -68,7 +69,7 @@ def dataset(n, on_sample=None, seed=0, procs=None):
 
 def _xy(data):
     D = [d for d in data if 'error' not in d['y']]
-    X = np.array([[d['x'][k] for k in FEAT] for d in D]); Y = np.array([[d['y']['skin'], d['y']['batt'], d['y']['mass']] for d in D])
+    X = np.array([[d['x'][k] for k in FEAT] for d in D]); Y = np.array([[d['y'][k] for k in OUT] for d in D])
     return X, Y
 
 class Surrogate:
@@ -89,14 +90,14 @@ class Surrogate:
         P, _ = self.predict(X[te])
         err = np.abs(P - Y[te])
         self.test = dict(n_train=int(nt), n_test=int(len(te)), mae=err.mean(0).round(3).tolist(), max=err.max(0).round(3).tolist(),
-                         r2=[float(1 - ((P[:, j] - Y[te, j])**2).sum()/((Y[te, j] - Y[te, j].mean())**2).sum()) for j in range(3)])
+                         r2=[float(1 - ((P[:, j] - Y[te, j])**2).sum()/((Y[te, j] - Y[te, j].mean())**2).sum()) for j in range(Y.shape[1])])
         self.Xte, self.Yte, self.Pte = X[te], Y[te], P
 
     def predict(self, X):
         Z = np.stack([self.sy.inverse_transform(m.predict(self.sx.transform(X))) for m in self.models])
         return Z.mean(0), Z.std(0)
 
-def search(sur, mass_max, t_batt, n=200000, seed=1, k=4):
+def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5):
     """물리 AI 로 많은 후보를 순식간에 평가 → 제약(무게 ≤ 특허, 배터리 ≤ 한도) 안에서 머리 쪽 면이 낮은 순 (불확실성만큼 보수적으로)."""
     rng = np.random.default_rng(seed)
     X = np.empty((n, len(FEAT)))
@@ -104,7 +105,7 @@ def search(sur, mass_max, t_batt, n=200000, seed=1, k=4):
         X[:, i] = rng.uniform(*GM.SHAPE_RANGE[kk], n)
     X[:, 5:7] = rng.random((n, 2)); X[:, 7] = (rng.random(n) > 0.5)
     t = time.time(); P, U = sur.predict(X); dt = time.time() - t
-    score = P[:, 0] + U[:, 0]
+    score = P[:, 0] + U[:, 0] + w_all*(P[:, 3] + U[:, 3])     # 목표 = 머리 쪽 면 + w_all × 기기 전체 최고 (불확실성만큼 보수적으로)
     ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
     order = np.argsort(np.where(ok, score, 1e9))
     picks = []
@@ -113,5 +114,66 @@ def search(sur, mass_max, t_batt, n=200000, seed=1, k=4):
         x = dict(zip(FEAT, X[i].tolist())); x['swap'] = float(round(x['swap']))
         if any(np.allclose([x[f] for f in FEAT[:5]], [p['x'][f] for f in FEAT[:5]], atol=0.03*1) and p['x']['swap'] == x['swap'] for p in picks):
             continue
-        picks.append(dict(x=x, pred=dict(skin=float(P[i, 0]), batt=float(P[i, 1]), mass=float(P[i, 2])), unc=dict(skin=float(U[i, 0]))))
+        picks.append(dict(x=x, pred=dict(skin=float(P[i, 0]), batt=float(P[i, 1]), mass=float(P[i, 2]), tmax=float(P[i, 3])), unc=dict(skin=float(U[i, 0]))))
     return dict(n=n, seconds=round(dt, 2), n_ok=int(ok.sum()), picks=picks)
+
+
+# ---------------------------------------------------------------- 물리 AI 미분 (형상 · 배치를 기울기 방향으로 한 걸음씩)
+def _net_grad(net, z):
+    """sklearn MLP(tanh) 하나: 입력 z (스케일된, (d,)) → 출력 (3,), d출력/dz (3, d)."""
+    W, B = net.coefs_, net.intercepts_
+    h = [z]
+    for i in range(len(W) - 1):
+        h.append(np.tanh(h[-1] @ W[i] + B[i]))
+    y = h[-1] @ W[-1] + B[-1]
+    G = np.zeros((len(y), len(z)))
+    for j in range(len(y)):
+        g = W[-1][:, j].copy()
+        for i in range(len(W) - 2, -1, -1):
+            g = (g*(1 - h[i + 1]**2)) @ W[i].T
+        G[j] = g
+    return y, G
+
+def pred_grad(sur, x):
+    """x: 원래 단위 (8,) → 평균 예측 (3,), 표준편차 (3,), d평균/dx (3, 8), d표준편차/dx (3, 8)."""
+    sx, sy = sur.sx.scale_, sur.sy.scale_
+    z = (x - sur.sx.mean_)/sx
+    Ys, Gs = [], []
+    for net in sur.models:
+        y, G = _net_grad(net, z)
+        Ys.append(y*sy + sur.sy.mean_); Gs.append(G*sy[:, None]/sx[None, :])
+    Ys, Gs = np.array(Ys), np.array(Gs)
+    m, gm = Ys.mean(0), Gs.mean(0)
+    s = Ys.std(0) + 1e-9
+    gs = ((Ys - m)[:, :, None]*(Gs - gm)).mean(0)/s[:, None]
+    return m, s, gm, gs
+
+CONT = FEAT[:7]                                   # 미분으로 바꾸는 값 (자리 바꿈은 갈래로)
+
+def descend(sur, x0, mass_max, t_batt, steps=60, lr=0.04, kappa=1.0, check_every=12, on_step=None, real=None, data=None, retrain=None):
+    """물리 AI 기울기로 형상 5 값 + 위치 2 값을 한 걸음씩 (Adam, 범위 안). check_every 걸음마다 실제 3D 열계산으로 확인 → 학습 데이터에 더해 다시 학습.
+    목적 = 머리 쪽 면 예측 + kappa·불확실성 + 무게 · 배터리 넘으면 벌점."""
+    lo = np.array([GM.SHAPE_RANGE[k][0] for k in FEAT[:5]] + [0.0, 0.0]); hi = np.array([GM.SHAPE_RANGE[k][1] for k in FEAT[:5]] + [1.0, 1.0])
+    u = (np.array([x0[k] for k in CONT]) - lo)/(hi - lo)
+    sw = float(x0['swap'])
+    m1 = np.zeros(7); v1 = np.zeros(7); hist = []
+    for it in range(steps + 1):
+        x = np.r_[lo + u*(hi - lo), sw]
+        m, s, gm, gs = pred_grad(sur, x)
+        pm = max(0.0, m[2] + s[2] - mass_max + 0.05); pb = max(0.0, m[1] + s[1] - (t_batt - 0.5))
+        J = m[0] + kappa*s[0] + 20*pm**2 + 2*pb**2
+        g = gm[0] + kappa*gs[0] + 40*pm*(gm[2] + gs[2]) + 4*pb*(gm[1] + gs[1])
+        gu = g[:7]*(hi - lo)
+        rec = dict(it=it, swap=int(sw), x={k: float(v) for k, v in zip(FEAT, x)}, pred=dict(skin=float(m[0]), batt=float(m[1]), mass=float(m[2])), unc=float(s[0]), J=float(J))
+        if real is not None and (it % check_every == 0 or it == steps) and it > 0:
+            y = real(rec['x']); rec['real'] = dict(skin=y['skin'], batt=y['batt'], mass=y['mass'])
+            if data is not None:
+                data.append(dict(x=rec['x'], y=y))
+                if retrain is not None and it < steps:
+                    sur = retrain(data); rec['retrained'] = len(data)
+        hist.append(rec)
+        if on_step: on_step(rec, sur)
+        if it == steps: break
+        m1 = 0.9*m1 + 0.1*gu; v1 = 0.999*v1 + 0.001*gu**2
+        u = np.clip(u - lr*(m1/(1 - 0.9**(it + 1)))/(np.sqrt(v1/(1 - 0.999**(it + 1))) + 1e-12), 0, 1)
+    return hist, sur

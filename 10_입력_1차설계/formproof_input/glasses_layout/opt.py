@@ -5,6 +5,7 @@ from pypardiso import factorized
 from . import model as MD, parts as PT
 
 P_NORM, P_SIMP = 16.0, 3.0
+W_ALL = 0.5                   # 목표 = 머리 쪽 면 최고 + W_ALL × 기기 전체 최고 (가정, 사양 표에서 수정)
 T_BATT = 45.0
 CU_G = 0.40                   # 시트 구리 질량 (가정) — 특허 구조와 최적 구조 모두 같게
 MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심) — 특허 형상 기준
@@ -12,7 +13,7 @@ MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서
 def move_ranges():
     """현재 형상에서 기판(길이 48) · 배터리 60(길이 40) 중심이 갈 수 있는 범위: 앞 = y 10, 뒤 = 하우징 끝 + 8."""
     from . import geom as GM
-    end = GM.Y_E + 8.0
+    end = GM.Y_E                                     # 부품은 하우징 전체 높이 구간 안에 (특허: 기판 24–72, 배터리 20–60)
     return dict(board=(34.0, max(34.0, end - 24.0)), cell60=(30.0, max(30.0, end - 20.0)))
 
 def pnorm(T, p):
@@ -52,12 +53,16 @@ class Problem:
         K = M.assemble(k, M.sheet_g(rho, t, P_SIMP), own)
         f = factorized(K)
         T = MD.T_AMB + f(M.rhs(q))
-        sk = M.contact_cells; bt = np.where(own == 'cell60')[0]
+        sk = M.contact_cells; bt = np.where(own == 'cell60')[0]; al = np.arange(M.n)
         Js, dJs = pnorm(T[sk], P_NORM)
         Jb, dJb = pnorm(T[bt], P_NORM)
-        out = dict(T=T, skin=float(T[sk].max()), skin_p=Js, batt=float(T[bt].max()), batt_p=Jb, cpu=float(T[own == 'cpu'].max()), own=own)
+        Ja, dJa = pnorm(T, P_NORM)
+        tem = sk[np.abs(M.Xo[sk]) > 40]
+        out = dict(T=T, skin=float(T[sk].max()), skin_p=Js, batt=float(T[bt].max()), batt_p=Jb, cpu=float(T[own == 'cpu'].max()), own=own,
+                   tmax=float(T.max()), tmax_p=Ja, skin_temple=float(T[tem].max()), outer=float(T[M.outer_cells].max()),
+                   board=float(T[own == 'board'].max()), proj=float(T[own == 'proj'].max()), J=float(Js + W_ALL*Ja))
         if adj:
-            out.update(f=f, dJs=(sk, dJs), dJb=(bt, dJb))
+            out.update(f=f, dJs=(sk, dJs), dJb=(bt, dJb), dJa=(al, dJa))
         return out
 
     def grad_sheet(self, S, rho, t, wts):
@@ -113,14 +118,14 @@ def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4)
         S = pb.solve(lay, rho, t)
         mass = M.cu_mass(rho, t)
         cb = S['batt_p'] - T_BATT
-        rec = dict(it=it, iters=iters, skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), mass=round(mass, 3), t_um=round(t*1e3, 1),
+        rec = dict(it=it, iters=iters, skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), tmax=round(S['tmax'], 2), mass=round(mass, 3), t_um=round(t*1e3, 1),
                    area=round(float(A)*M.h**2), lay={k_: round(v_, 1) for k_, v_ in lay.items()}, beta=beta)
         hist.append(rec)
         if on_frame: on_frame(rec, rho, S)
         if log and (it % 5 == 0 or it == iters): log(rec)
         if it == iters: break
         wb = max(0.0, lam_b + mu_b*cb)
-        drho, dt = pb.grad_sheet(S, rho, t, [(1.0, S['dJs']), (wb, S['dJb'])])
+        drho, dt = pb.grad_sheet(S, rho, t, [(1.0, S['dJs']), (W_ALL, S['dJa']), (wb, S['dJb'])])
         if A_lo < A < A_hi:
             drho = drho + dt*(-t/A)                              # 두께가 면적에 따라 바뀜
         drho = drho + 0.02*(np.maximum(0, A_lo - A) - np.maximum(0, A - A_hi))*(-1)/A_lo  # 두께 한계 밖으로 못 가게
@@ -129,14 +134,14 @@ def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4)
         x = np.clip(x - lr*(m1/(1 - 0.9**(it + 1)))/(np.sqrt(v1/(1 - 0.999**(it + 1))) + 1e-12), 0, 1)
         lam_b = max(0.0, lam_b + mu_b*cb*0.5)
         if move_every and it % move_every == move_every - 1:
-            J0 = S['skin_p'] + wb*S['batt_p']
+            J0 = S['skin_p'] + W_ALL*S['tmax_p'] + wb*S['batt_p']
             for nme, (lo, hi) in move_ranges().items():
                 y = lay[nme]; d = {}
                 for s_ in (-2.0, 2.0):
                     L2 = dict(lay); L2[nme] = float(np.clip(y + s_, lo, hi))
                     if L2[nme] == y: continue
                     S2 = pb.solve(L2, rho, t, adj=False)
-                    d[s_] = S2['skin_p'] + wb*S2['batt_p']
+                    d[s_] = S2['skin_p'] + W_ALL*S2['tmax_p'] + wb*S2['batt_p']
                 if d:
                     best = min(d, key=d.get)
                     if d[best] < J0 - 1e-3:
@@ -156,4 +161,6 @@ def verify(Mf, lay, rho_f):
     pb = Problem.__new__(Problem); pb.M = Mf; pb.cache = {}
     t = t_for_mass(Mf, rho_f) if rho_f.sum() > 0 else 0.05
     S = pb.solve(lay, rho_f, t, adj=False)
-    return dict(skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1), mass=round(Mf.cu_mass(rho_f, t), 3)), S
+    return dict(skin=round(S['skin'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), tmax=round(S['tmax'], 2), skin_temple=round(S['skin_temple'], 2),
+                outer=round(S['outer'], 2), board=round(S['board'], 2), proj=round(S['proj'], 2), J=round(S['J'], 2),
+                t_um=round(t*1e3, 1), mass=round(Mf.cu_mass(rho_f, t), 3)), S

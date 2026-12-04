@@ -104,6 +104,7 @@ class Model:
         self.links = np.concatenate(L)
         self.g_amb, self.g_skin = ga, gs
         self.contact_cells = np.where(near_any)[0]          # 머리를 마주 보는 면 칸 (간격 6 mm 안)
+        self.outer_cells = np.where((ga > 0) & ~near_any)[0]  # 바깥(손 · 공기)에 드러난 면 칸
 
     def _wall_links(self):
         isw = np.zeros(self.n, bool); isw[self.wcell] = True
