@@ -152,7 +152,7 @@ class GlassesAdapter(Adapter):
 class BikeAdapter(Adapter):
     product = "bike"
 
-    def __init__(self, conf, rep):
+    def __init__(self, conf, rep, only=None):
         from . import pipeline, spec_table
         self.P = pipeline
         self.text = (rep.get("input") or {}).get("text") or ""
@@ -168,6 +168,8 @@ class BikeAdapter(Adapter):
             self.vars = [dict(id="arm_t", label="팔 두께", unit="mm", lo=3.0, hi=14.0, x0=p["arm_t"], d=1),
                          dict(id="clamp_w", label="클램프 · 팔 폭", unit="mm", lo=12.0, hi=32.0, x0=p["clamp_w"], d=1),
                          dict(id="ring_t", label="클램프 링 두께", unit="mm", lo=3.0, hi=8.0, x0=p["ring_t"], d=1)]
+        if only:                                        # 비교용: 일부 치수만 (예: 클램프는 그대로 두고 팔만)
+            self.vars = [v for v in self.vars if v["id"] in only]
         self.sig = dict(tid=self.tid, params={k: v for k, v in p.items()})
 
     def evaluate(self, x, out):
@@ -178,7 +180,7 @@ class BikeAdapter(Adapter):
         return self.P._design(self.text, None, None, self.tid, out, True, "bike", spec_params=sp)
 
 
-def adapter_for(run_dir):
+def adapter_for(run_dir, only=None):
     with open(os.path.join(run_dir, "design_spec_confirmed.json"), encoding="utf-8") as f:
         conf = json.load(f)
     with open(os.path.join(run_dir, "report.json"), encoding="utf-8") as f:
@@ -190,7 +192,7 @@ def adapter_for(run_dir):
     if prod == "glasses":
         return GlassesAdapter(conf, rep), conf
     if prod == "bike" and tid != "P01":
-        return BikeAdapter(conf, rep), conf
+        return BikeAdapter(conf, rep, only), conf
     raise ValueError(f"치수 최적화 대상이 아닙니다: {prod} {tid}")
 
 
@@ -337,11 +339,11 @@ def default_keys(rows):
     return [r["key"] for r in rows if not r["ref"]]
 
 
-def run(run_dir, sel, on_frame=None, lim=None, budget=12, use_cache=True):
+def run(run_dir, sel, on_frame=None, lim=None, budget=12, use_cache=True, only=None):
     """run_dir: 초기 설계 결과 폴더 (design_spec_confirmed.json · report.json). sel: 고른 기준 키.
     결과: 최적 설계 파일(opt_final.*) · optimize_result.json 을 run_dir 에 쓰고 dict 를 돌려줌."""
     t0 = time.time()
-    ad, conf = adapter_for(run_dir)
+    ad, conf = adapter_for(run_dir, only)
     with open(os.path.join(run_dir, "report.json"), encoding="utf-8") as f:
         hard = {r["key"] for r in rows_of(json.load(f)) if not r["ref"]}
     sel = [k for k in sel if k in hard]                  # 참고 항목(판정에 안 쓰는 값)은 기준에서 뺌

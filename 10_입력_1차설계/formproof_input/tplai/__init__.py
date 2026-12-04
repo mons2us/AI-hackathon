@@ -26,9 +26,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "..", "..", "models", "tplai")
 KEYS = ("f1", "transmissibility", "stress", "interlayer")
 LABEL = dict(f1="떨림 주파수", transmissibility="흔들림", stress="충격 때 걸리는 힘", interlayer="층 사이 강도")
-VERSION = "tplai-v3"
+VERSION = "tplai-v5"
 MARGINS = (0.05, 0.10, 0.16)    # 기준보다 안쪽 목표 (1회차 · 통과 후보가 없을 때 2 · 3회차)
 EXTRA = 60                      # 2 · 3회차 탐색 반복 수
+REF_BUDGET = 120                # 정밀 최적화 출발점마다 최대 반복 (정밀 계산 1회씩)
 
 
 # ------------------------------------------------------------------ 문제 (격자 · 설계 변수)
@@ -234,7 +235,7 @@ def run(run_dir, sel, on_frame=None, iters=200, every=4, cand_every=8, use_cache
         raise ValueError("고른 항목이 모두 참고 항목입니다 — 판정 기준 항목을 하나 이상 고르세요")
     m0_cad = float(rep0["cad"]["mass_g"])
     offset = m0_cad - ctx.mass(ctx.x0[ctx.vidx])           # 화면 무게 = 격자 무게 + (CAD 초기 무게 − 격자 초기 무게: 폰 집게 등)
-    mk = memo.key("tplai", VERSION, pk["key"], pk.get("sha"), sorted(keys), {k: list(v) for k, v in sorted(lim.items())}, iters, every)
+    mk = memo.key("tplai", VERSION, pk["key"], pk.get("sha"), sorted(keys), {k: list(v) for k, v in sorted(lim.items())}, iters, every, REF_BUDGET)
     H = memo.get(mk, run_dir) if use_cache else None
     if H is not None:
         progress.step("같은 문제의 계산 기록 불러오기 (결과 DB)", ctx.key)
@@ -320,20 +321,57 @@ def run(run_dir, sel, on_frame=None, iters=200, every=4, cand_every=8, use_cache
             C.append(dict(c, fem=r, ok=ok, vio=vio, mass=r["mass"] + offset))
     iters = total
     okc = [c for c in C if c["ok"]]
-    best = min(okc, key=lambda c: c["mass"]) if okc else min(C, key=lambda c: (c["vio"], c["mass"]))
-    rule = "가장 가벼운" if okc else "기준 위반이 가장 작은"
+
+    def margin(c):                                       # 기준 여유: 가장 빠듯한 기준의 남은 비율
+        return min(((lim[k][1] - c["fem"][k]) / lim[k][1] if lim[k][0] == "<=" else (c["fem"][k] - lim[k][1]) / lim[k][1])
+                   if c["fem"][k] is not None else -9 for k in keys)
+    if okc:      # 정밀 최적화 출발점: 가장 가벼운 후보 + 기준 여유가 가장 큰 후보 (P01 은 여유가 가장 큰 후보에서 출발)
+        starts = [min(okc, key=lambda c: c["mass"]), max(okc, key=margin)]
+        starts = [c for i, c in enumerate(starts) if c is not starts[0] or i == 0]
+        rule = "가장 가벼운 · 기준 여유가 가장 큰" if len(starts) > 1 else "가장 가벼운"
+    else:
+        starts = [min(C, key=lambda c: (c["vio"], c["mass"]))]
+        rule = "기준 위반이 가장 작은"
+    total_ref = iters + REF_BUDGET * len(starts)
     lim_txt = " · ".join(f"{LABEL[k]} {'≥' if lim[k][0] == '>=' else '≤'} {lim[k][1]:g}" for k in keys)
-    fem_b = {k: best["fem"][k] for k in KEYS if best["fem"][k] is not None}
-    emit(dict(it=iters, iters=iters, stage="pick", mass_g=round(best["mass"], 2), pen=0.0, pred=best["pred"],
-              mesh=mesh_q16(ctx, best["occ"].astype(float), soft=True),
+    s0 = starts[0]
+    emit(dict(it=iters, iters=total_ref, stage="pick", mass_g=round(s0["mass"], 2), pen=0.0, pred=s0["pred"],
+              mesh=mesh_q16(ctx, s0["occ"].astype(float), soft=True),
               cands=[dict(it=c["it"], mass=round(c["mass"], 1), f1=round(c["fem"]["f1"] or 0, 1), f1p=round(c["pred"]["f1"], 1),
-                          ok=c["ok"], pick=c is best) for c in sorted(C, key=lambda c: c["it"])],
-              cand_lim=dict(text=lim_txt), cand_rule=rule, fem=fem_b,
-              note=f"AI 후보 {len(C)}개 정밀 계산 → 기준 통과 {len(okc)}개 중 {rule} 형상 (탐색 {best['it']}회째)"))
-    # ③ 최종 검증 (분포 포함) + 파일
-    progress.step("③ 최종 형상 정밀 계산 (분포 포함)")
-    g = gate(ctx, best["occ"], keys, lim, ref, offset, run_dir, rep0)
-    g["hybrid"] = dict(candidates=dict(checked=len(C), passed=len(okc)), ai_iters=iters, pick_it=best["it"], tpl=True)
+                          ok=c["ok"], pick=any(c is x for x in starts)) for c in sorted(C, key=lambda c: c["it"])],
+              cand_lim=dict(text=lim_txt), cand_rule=rule, fem={k: s0["fem"][k] for k in KEYS if s0["fem"][k] is not None},
+              note=f"AI 후보 {len(C)}개 정밀 계산 → 기준 통과 {len(okc)}개 중 {rule} 형상 {len(starts)}개에서 정밀 최적화"))
+    # ③ 정밀 최적화 (BESO, 정밀 계산만)
+    from .refine import Refiner
+    R = Refiner(ctx, keys, lim)
+    rit = [iters]
+    results = []
+    for si, c in enumerate(starts):
+        progress.step(f"③ 정밀 최적화 {si + 1}/{len(starts)} (BESO · 정밀 계산)", f"탐색 {c['it']}회째 후보에서")
+        base = iters + REF_BUDGET * si
+
+        def step(k, s2, acc, cur, base=base, si=si):
+            rit[0] = base + k
+            if k % 4 == 0:                               # 화면 프레임: 4회마다 (형상은 8회마다) — 브라우저 재생 부담
+                emit(dict(it=base + k, iters=total_ref, stage="refine", rit=k, mass_g=round(cur["mass"] + offset, 2), pen=0.0, pred={},
+                          fem={kk: v for kk, v in cur["val"].items() if v is not None},
+                          mesh=mesh_q16(ctx, cur["occ"].astype(float), soft=True) if k % 8 == 0 else None,
+                          note=f"정밀 최적화 {si + 1}/{len(starts)} · {k}회 · 무게 {cur['mass'] + offset:.1f} g"
+                               f"{'' if cur['ok'] else ' · 기준 맞추는 중'} (재료 덜기 · 옮기기 → 정밀 계산)"))
+        bst, hist = R.run(c["occ"], budget=REF_BUDGET, on_step=step)
+        results.append(dict(start=c, best=bst, steps=len(hist)))
+    okr = [r for r in results if r["best"]["ok"]]
+    fin = min(okr, key=lambda r: r["best"]["mass"]) if okr else min(results, key=lambda r: (r["best"]["vio"], r["best"]["mass"]))
+    best = fin["start"]
+    # ④ 최종 검증 (분포 포함) + 파일
+    progress.step("④ 최종 형상 정밀 계산 (분포 포함)")
+    g = gate(ctx, fin["best"]["occ"], keys, lim, ref, offset, run_dir, rep0)
+    cmpi = (pk.get("info") or {}).get("compare")
+    if cmpi and sorted(keys) == cmpi.get("keys") and not any(x.get("edited") for x in conf.get("rows") or []):
+        g["compare"] = cmpi                              # 같은 문제 · 같은 기준을 치수 최적화로 푼 결과 (학습 때 계산)
+    g["hybrid"] = dict(candidates=dict(checked=len(C), passed=len(okc)), ai_iters=iters, pick_it=best["it"], tpl=True,
+                       refine=[dict(start_it=r["start"]["it"], start_mass=round(r["start"]["mass"], 2), steps=r["steps"],
+                                    mass=round(r["best"]["mass"] + offset, 2), ok=r["best"]["ok"]) for r in results])
     res = dict(gate=g, fit=dict(fit_iou=round(fit_iou, 3), note="초기 설계를 형상 AI 로 다시 그린 겹침 비율"),
                selection=keys, model=os.path.basename(pk["file"]), model_info=pk.get("info"), cached=False,
                seconds=round(time.time() - t0, 1))

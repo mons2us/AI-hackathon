@@ -974,6 +974,7 @@ function optSideView(){
   let c=new THREE.Vector3(38,55,40),d=1150;                       // P01: 녹화 SIDE 와 같은 시점
   if(!(S.rep&&S.rep.template&&S.rep.template.id==='P01')){const b=new THREE.Box3().setFromObject(V3.mount);c=b.getCenter(new THREE.Vector3());d=Math.max(300,b.getSize(new THREE.Vector3()).length()*5);}
   V3.cam.fov=13;V3.cam.position.set(c.x,c.y+d,c.z);V3.ctl.target.copy(c);V3.cam.updateProjectionMatrix();V3.ctl.update();
+  if(!(S.rep&&S.rep.template&&S.rep.template.id==='P01'))fitSmall();     // 템플릿 거치대: 분포 창 배율도 이 시점에 맞춤 (P01 은 영상과 같게 그대로)
 }
 async function finishOpt(r){
   const g=r.gate,O=S.opt,rows=optRows(),n=rows.length;

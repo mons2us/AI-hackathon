@@ -45,8 +45,11 @@ def _free(P, on, case):
     return np.setdiff1d(dof, np.array(fixed, int))
 
 
-def evaluate(P, dens, n_modes=2, fields=False):
-    """fields=True also returns per-element arrays (von Mises, displacement magnitude) for heat maps."""
+def evaluate(P, dens, n_modes=2, fields=False, sens=False):
+    """fields=True also returns per-element arrays (von Mises, displacement magnitude) for heat maps.
+    sens=True also returns per-element sensitivities out["sens"] = dict(modal=, shock=) (정밀 최적화 BESO 용):
+      modal = 1차 모드의 요소 변형 에너지 − ω² × 요소 운동 에너지 (진동수 민감도, 대칭 · 반대칭 경우 중 낮은 진동수 경우 가중 1, 다른 경우 0.5)
+      shock = 충격 하중 경우들의 요소 변형 에너지 합 (컴플라이언스 민감도)"""
     spec = P.spec
     mat = spec["material"]
     KE, C, B0, _ = hex8_KB(mat["E"], mat["nu"], P.h)
@@ -88,6 +91,13 @@ def evaluate(P, dens, n_modes=2, fields=False):
         order = np.argsort(w)
         w, V = w[order], V[:, order]
         freqs += [float(np.sqrt(abs(x)) / 2 / np.pi) for x in w]
+        if sens:
+            u1 = np.zeros(3 * P.nn)
+            u1[fr] = V[:, 0]
+            ue = u1[edof]
+            es = np.einsum("ij,jk,ik->i", ue, KE, ue) * P.k_scale
+            ek = abs(w[0]) * (me / 8) * (u1.reshape(-1, 3) ** 2).sum(1)[P.enodes].sum(1)
+            out.setdefault("_modal", []).append((abs(w[0]), np.where(on, es - ek, 0.0)))
         case_dirs = [d for d in dirs if P.sym_axis is None or P.sym_case(_unit(d)) == case]
         if case_dirs and P.rigid_payloads:
             frf.update(_transmissibility(P, case, fr, Mf, w, V, case_dirs, modal,
@@ -109,6 +119,11 @@ def evaluate(P, dens, n_modes=2, fields=False):
         s = (C @ B0 @ ue.T).T
         vm = np.sqrt(0.5 * ((s[:, 0] - s[:, 1]) ** 2 + (s[:, 1] - s[:, 2]) ** 2 + (s[:, 2] - s[:, 0]) ** 2)
                      + 3 * (s[:, 3:] ** 2).sum(1))
+        if sens:
+            sh = out.setdefault("_shock", np.zeros(len(on)))
+            sh += np.where(on, np.einsum("ij,jk,ik->i", ue, KE, ue) * P.k_scale, 0.0)
+            vmx = out.setdefault("_vm", np.zeros(len(on)))
+            np.maximum(vmx, np.where(judge, vm, 0.0), out=vmx)
         if fields:
             un = np.linalg.norm(u.reshape(-1, 3), axis=1)
             out.setdefault("fields", {})[c["name"]] = dict(vm=np.where(on, vm, 0.0), disp=np.where(on, un[P.enodes].mean(1), 0.0),
@@ -119,6 +134,12 @@ def evaluate(P, dens, n_modes=2, fields=False):
                               vm_p999_mpa=round(float(np.percentile(vm[judge], 99.9)), 1),
                               s_yy_tension_mpa=round(float(np.maximum(s[judge, 1], 0).max()), 1),
                               tip_disp_mm=round(float(np.abs(u[3 * tip + d]).mean()), 3))
+    if sens:
+        md = sorted(out.pop("_modal", []), key=lambda t: t[0])
+        modal = sum((1.0 if i == 0 else 0.5) * e / (np.abs(e).max() + 1e-30) for i, (_, e) in enumerate(md)) if md else np.zeros(len(on))
+        sh = out.pop("_shock", np.zeros(len(on)))
+        vmx = out.pop("_vm", np.zeros(len(on)))
+        out["sens"] = dict(modal=modal, shock=sh / (sh.max() + 1e-30), vm=vmx / (vmx.max() + 1e-30))
     out["checks"] = judge_constraints(spec, out)
     out["pass"] = all(v["pass"] for v in out["checks"].values() if not v.get("reference")) and ok_struct
     return out

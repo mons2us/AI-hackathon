@@ -111,7 +111,7 @@ window.applyRefine=function(f){
   const rp=!!(O&&O.replay);
   if(O&&!S._aiLogged){S._aiLogged=true;plog(`AI 탐색 <b>${O.aiMax||'–'}회</b> 완료${rp?' <em>(계산 기록 재생)</em>':''}`);}
   const r=_applyRefine(f);
-  if(f.note&&f.note!==S._refNote){S._refNote=f.note;plog(esc(f.note));}
+  if(f.note&&f.note!==S._refNote){S._refNote=f.note;plog(esc(f.note),f.stage==='refine'&&S.rep.template.id!=='P01');}   // 템플릿 정밀 최적화 반복은 한 줄로 갱신
   ban(`<span class="big">${f.stage==='pick'?'후보':'정밀'}</span><span class="t">${f.stage==='pick'?'AI 후보 정밀 계산 → 선택':'정밀 최적화 중'}${rp?'<em>(계산 기록 재생)</em>':''}<small>${esc(f.note||'')}${f.mass_g==null?'':' · 무게 '+fmt(f.mass_g)+' g'}</small></span>`);
   // 흔들림 창: 물리 AI 가 예측하지 않음 → 이 단계에서는 숨김 (검증에서 정밀 계산 분포로 채움)
   return r;
@@ -125,6 +125,13 @@ window.finishOpt=async function(r){
   plog(`최종 검증 · 정밀 시뮬레이션 <b>${ok}/${n}</b> 충족 · ${fmt(g.mass_g)} g`);
   const dw=g.drawing;
   if(dw&&dw.mass_g)plog(`A3 제작 도면 ${dw.cached?'(같은 형상 · 저장된 도면)':`생성 <b>${dw.seconds} s</b>`} · 출력용 몸체 ${fmt(dw.mass_g)} g`);
+  const hy=g.hybrid||{};
+  if(hy.refine)hy.refine.forEach((x,i)=>plog(`정밀 최적화 ${i+1} · 탐색 ${x.start_it}회째 후보 ${fmt(x.start_mass)} g → <b>${fmt(x.mass)} g</b> (정밀 계산 ${x.steps}회)`));
+  if(dw&&dw.kind)plog(`최적 설계 ${esc(dw.kind)} · STL`);
+  const cp=g.compare;   // 같은 문제 · 같은 기준을 치수 최적화로 푼 결과 (학습 때 계산해 둔 비교)
+  if(cp&&cp.same_interface){const a=cp.same_interface,b=cp.all;
+    plog(`비교 · 치수 최적화 (클램프 그대로, ${a.vars.map(v=>esc(v.label)).join(' · ')}) <b>${fmt(a.mass)} g</b>${a.pass_?'':' (미충족)'}`
+      +(b&&!b.note?` · 클램프 폭까지 바꾸면 <b>${fmt(b.mass)} g</b>${b.pass_?'':' (미충족)'} <em>(형상 AI 는 클램프를 고정 부품으로 둠)</em>`:''));}
   const m0=O.m0,m1=g.mass_g,d=m0?((m1-m0)/m0*100):null,rb=$('#resBar');
   rb.className='resbar'+(ok===n?'':' bad');
   rb.innerHTML=`<span class="big">${ok} / ${n}</span><span class="t">${ok===n?'목표 모두 충족':'미충족 '+(n-ok)+'개'} · 무게 <s>${fmt(m0)}</s> → <em>${fmt(m1)} g${d!=null?` (${d<0?'−':'+'}${Math.abs(d).toFixed(1)} %)`:''}</em></span><span class="tg">정밀 시뮬레이션 검증</span>`;
