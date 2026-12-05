@@ -18,7 +18,7 @@ def _pick(memo, assets):
     P = dict(frame=assets['frame'], wall=assets['wall'], parts=assets['parts'], moving=pat.get('parts') or none['parts'], rho=pat['rho'],
              shape=dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0), swap=False, rec=res['fine']['patent'], mass=res['patent']['mass'])
     O = dict(frame=sc['frame'], wall=sc['wall'], parts=sc['parts'], moving=fin.get('parts'), rho=fin['rho'],
-             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('cad', {}).items() if k not in ('faces', 'starts', 'pick', 'free', 'seconds', 'evals', 'r_c', 'min_len')}), mass=res['opt']['mass'], cad=res.get('cad'))
+             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('cad', {}).items() if k not in ('faces', 'starts', 'pick', 'free', 'free1', 'coarse', 'fine', 'seconds', 'evals', 'r_c', 'min_len')}), mass=res['opt']['mass'], cad=res.get('cad'))
     return P, O, res
 
 def _raster(V, F, a, b, lo, hi, px=0.25):
