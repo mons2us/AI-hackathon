@@ -12,13 +12,13 @@ def _pick(memo, assets):
     """특허 상태 (장면 0 = assets, 'patent' 프레임) · 최적 상태 (마지막 장면, 'final' 프레임)."""
     ev = memo['events']; res = memo['result']
     pat = next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'patent')
-    fin = next((e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final_mfg'), None) or next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final')
+    fin = next((e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final_cad'), None) or next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final')
     sc = [e for e in ev if e['kind'] == 'scene'][-1]
     none = next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'none')
     P = dict(frame=assets['frame'], wall=assets['wall'], parts=assets['parts'], moving=pat.get('parts') or none['parts'], rho=pat['rho'],
              shape=dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0), swap=False, rec=res['fine']['patent'], mass=res['patent']['mass'])
     O = dict(frame=sc['frame'], wall=sc['wall'], parts=sc['parts'], moving=fin.get('parts'), rho=fin['rho'],
-             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('mfg', {}).items() if k not in ('rule', 'before', 'after', 'seconds')}), mass=res['opt']['mass'], mfg=res.get('mfg'))
+             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('cad', {}).items() if k not in ('faces', 'starts', 'pick', 'free', 'seconds', 'evals', 'r_c', 'min_len')}), mass=res['opt']['mass'], cad=res.get('cad'))
     return P, O, res
 
 def _raster(V, F, a, b, lo, hi, px=0.25):
@@ -106,29 +106,40 @@ def make(memo, assets, out):
                 transform=ax.transAxes, fontsize=9, va='bottom', bbox=dict(fc='white', ec='#ccc'))
     ax1 = fig.add_axes([0.25, 0.05, 0.21, 0.52]); section(ax1, P, '단면 (위에서) — 특허 구조')
     ax2 = fig.add_axes([0.47, 0.05, 0.21, 0.52]); section(ax2, O, '단면 (위에서) — 최적 설계')
-    ax2.legend(loc='upper right', fontsize=8.5, title='제작 정리 후' if O.get('mfg') else None, title_fontsize=8)
+    ax2.legend(loc='upper right', fontsize=8.5, title='CAD 형상' if O.get('cad') else None, title_fontsize=8)
     # ---- 오른쪽 아래: 표 (치수 · 성능) + 표제란
-    ax = fig.add_axes([0.70, 0.08, 0.28, 0.48]); ax.axis('off')
+    ax = fig.add_axes([0.70, 0.30, 0.28, 0.27]); ax.axis('off')
     pr, orr = P['rec'], O['rec']
     rows = [('항목', '특허 구조', '최적 설계'),
             ('앞 하우징 길이', '68 mm', f'{68*sh["len"]:.0f} mm'), ('하우징 높이', '20 mm', f'{20*sh["h"]:.1f} mm'),
             ('하우징 너비', '8.5 mm', f'{8.5*sh["w"]:.1f} mm'), ('앞쪽 머리 간격', '0 mm', f'{sh["gap"]:+.1f} mm'),
             ('뒤 배터리 칸 높이', '19 mm', f'{19*sh["pod"]:.1f} mm'),
             ('기판 62 · 배터리 60', '기판 머리 쪽 · 배터리 바깥', '배터리 머리 쪽 · 기판 바깥' if O['swap'] else '그대로'),
-            ('구리 시트 (0.4 g 같게)', f'직사각형, {pr.get("t_um", 0):.0f} µm', f'최적 모양, {orr.get("t_um", 0):.0f} µm'),
-            *([('시트 조각 (제작 정리)', f'최적화 직후 {O["mfg"]["before"]["pieces"]}개', f'{O["mfg"]["after"]["pieces"]}개 · 최소 폭 {2*O["mfg"]["rule"]["r_min"]:g} mm')] if O.get('mfg') else []),
+            ('시트 두께 (0.4 g)', f'{pr.get("t_um", 0):.0f} µm', f'{orr.get("t_um", 0):.0f} µm'),
+            *([('구리 시트 CAD', '직사각형 2장', f'둥근 직사각형 {len(O["cad"]["faces"])}장 · R {O["cad"]["r_c"]:g} mm')] if O.get('cad') else []),
             ('머리 쪽 면 최고', f'{pr["skin"]:.1f} °C', f'{orr["skin"]:.1f} °C'), ('기기 최고 (프로세서)', f'{pr["tmax"]:.1f} °C', f'{orr["tmax"]:.1f} °C'),
             ('바깥 면 최고', f'{pr["outer"]:.1f} °C', f'{orr["outer"]:.1f} °C'), ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
             ('무게', f'{P["mass"]} g', f'{O["mass"]} g')]
     tb = ax.table(cellText=[r for r in rows], loc='upper left', cellLoc='left', colWidths=[0.28, 0.36, 0.36])
-    tb.auto_set_font_size(False); tb.set_fontsize(8.6); tb.scale(1, 1.5)
+    tb.auto_set_font_size(False); tb.set_fontsize(8.0); tb.scale(1, 1.18)
     for (i, j), c in tb.get_celld().items():
         if i == 0: c.set_facecolor('#1e2761'); c.get_text().set_color('white'); c.get_text().set_weight('bold')
         elif j == 2 and rows[i][1] != rows[i][2]: c.get_text().set_color(RED)
-    ax.text(0, 0.02, '조건 (가정): 프로세서 0.4 W · 프로젝터 0.15 W · 실온 25 °C · 바깥 대류 10 W/m²K · 피부 34 °C. \n0.5 mm 격자 약 50만 칸 3D 열전도 정밀 계산. '
+    if O.get('cad'):
+        axp = fig.add_axes([0.70, 0.135, 0.28, 0.17]); axp.set_title('구리 시트 CAD — 벽면별 펼친 모양 (가로 = 앞뒤 y, 세로 = 위아래 z, mm)', fontsize=9.5, loc='left')
+        from matplotlib.patches import FancyBboxPatch
+        yo = 0.0; ticks = []
+        for f in O['cad']['faces']:
+            h = f['height'] or 8.0; r = f['r'] or 0.0
+            axp.add_patch(FancyBboxPatch((f['y0'] + r, yo + r), f['length'] - 2*r, h - 2*r, boxstyle=f'round,pad={r}', fc='#e9a65a', ec='#8a4b10', lw=0.8))
+            axp.text(f['y1'] + 2, yo + h/2, f"{f['side']} {f['face']}  {f['length']:.0f}×{h:.0f}" + (f'  R{r:g}' if r else '  (폭 전체)'), fontsize=7.2, va='center')
+            yo += h + 3
+        axp.set_xlim(0, 200); axp.set_ylim(-2, yo); axp.set_aspect('equal'); axp.tick_params(labelsize=7); axp.grid(alpha=0.15)
+    ax = fig.add_axes([0.70, 0.0, 0.28, 0.085]); ax.axis('off')
+    ax.text(0, 0.42, '조건 (가정): 프로세서 0.4 W · 프로젝터 0.15 W · 실온 25 °C · 바깥 대류 10 W/m²K · 피부 34 °C. \n0.5 mm 격자 약 50만 칸 3D 열전도 정밀 계산. '
             '절대 온도는 실측 · 상용 툴로 확인 필요.\n부품 크기 · 배터리 용량은 특허와 같음.', fontsize=8.2, color='#444', transform=ax.transAxes)
-    ax.add_patch(Rectangle((0.0, -0.09), 1.0, 0.07, transform=ax.transAxes, fc='none', ec='#1e2761', lw=1.2, clip_on=False))
-    ax.text(0.01, -0.065, 'FormProof · 물리 기반 자동 설계 | AI 글래스 왼쪽 다리 방열 배치 | 자동 생성',
+    ax.add_patch(Rectangle((0.0, -0.05), 1.0, 0.30, transform=ax.transAxes, fc='none', ec='#1e2761', lw=1.2, clip_on=False))
+    ax.text(0.01, 0.05, 'FormProof · 물리 기반 자동 설계 | AI 글래스 왼쪽 다리 방열 배치 | 자동 생성',
             fontsize=8.6, transform=ax.transAxes, color='#1e2761', weight='bold')
     png = os.path.join(out, 'glasses_drawing.png'); pdf = os.path.join(out, 'glasses_drawing.pdf')
     fig.savefig(png, dpi=110); fig.savefig(pdf); plt.close(fig)
@@ -139,7 +150,12 @@ def make(memo, assets, out):
     tm(P['frame']).export(os.path.join(out, 'glasses_patent_housing.stl'))
     asm = [tm(O['frame'])] + [tm(p) for p in (O['parts'] or []) + (O['moving'] or [])]
     trimesh.util.concatenate(asm).export(os.path.join(out, 'glasses_opt_assembly.stl'))
-    return dict(png='glasses_drawing.png', pdf='glasses_drawing.pdf', stl='glasses_opt_housing.stl', asm='glasses_opt_assembly.stl', patent_stl='glasses_patent_housing.stl')
+    if O.get('cad'):
+        from . import cad as CD
+        fx = {('왼쪽', CD.FACE_KO[f]): i for i, (s_, f) in enumerate(CD.FACES) if s_ < 0}; fx.update({('오른쪽', CD.FACE_KO[f]): i for i, (s_, f) in enumerate(CD.FACES) if s_ > 0})
+        pp = {fx[(f['side'], f['face'])]: [f['y0'], f['y1'], f['z0'] or 0.0, f['z1'] or 8.0] for f in O['cad']['faces']}
+        CD.dxf(pp, os.path.join(out, 'glasses_copper_sheet.dxf'), O['rec'].get('t_um', 0))
+    return dict(dxf='glasses_copper_sheet.dxf', png='glasses_drawing.png', pdf='glasses_drawing.pdf', stl='glasses_opt_housing.stl', asm='glasses_opt_assembly.stl', patent_stl='glasses_patent_housing.stl')
 
 if __name__ == '__main__':
     import sys, time

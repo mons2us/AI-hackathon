@@ -553,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(memo):
                 return self._send(404, {"error": "이 사양의 최적화 기록이 없습니다 — 물리 기반 최적화를 먼저 실행하세요"})
             rid = f"glasses_{study.VERSION}_{key}"; out = os.path.join(RUNS, rid)
-            names = dict(png="glasses_drawing.png", pdf="glasses_drawing.pdf", stl="glasses_opt_housing.stl", asm="glasses_opt_assembly.stl", patent_stl="glasses_patent_housing.stl")
+            names = dict(dxf="glasses_copper_sheet.dxf", png="glasses_drawing.png", pdf="glasses_drawing.pdf", stl="glasses_opt_housing.stl", asm="glasses_opt_assembly.stl", patent_stl="glasses_patent_housing.stl")
             t0 = time.time()
             if not all(os.path.exists(os.path.join(out, f)) for f in names.values()) or os.path.getmtime(os.path.join(out, names["png"])) < os.path.getmtime(memo):
                 with open(memo, encoding="utf-8") as f:
