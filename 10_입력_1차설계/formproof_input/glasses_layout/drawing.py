@@ -82,31 +82,39 @@ def make(memo, assets, out):
                     + (' (머리 쪽으로)' if sh['gap'] < 0 else ''), color=RED, fontsize=10, weight='bold', va='center', ha='center')
     # ---- 아래: 왼쪽 다리 앞 하우징 단면 (위에서) — 부품 위치 · 구리 시트
     def section(ax, S, title):
+        """진짜 단면: 하우징 높이 가운데(z = zc) 수평면으로 하우징 · 부품 메시를 자른 선 (축에 맞춘 상자가 아님 — 다리가 비스듬해서)."""
+        import trimesh
         ax.set_title(title, fontsize=12, loc='left')
-        V, F = _mesh(S['frame'])
-        m = (V[:, 0] < -50) & (V[:, 1] < 95)
-        lo = np.array([-82.0, 0.0]); hi = np.array([-56.0, 96.0])
-        sel = m[F].all(1)
-        for c in _raster(V, F[sel], 0, 1, lo, hi, px=0.15): ax.plot(c[:, 0], c[:, 1], '-', color='#2b2f36', lw=1.0)
-        cu = _wall_cu(S); cu = cu[(cu[:, 0] < -50) & (cu[:, 1] < 95)]
-        ax.scatter(cu[:, 0], cu[:, 1], s=3, color='#e08a3c', label='구리 시트 (0.4 g)', zorder=2)
+        zc = 14.0 - 10.0*S['shape']['h']                                         # 하우징 윗면 14, 높이 20·h 의 가운데
+        def cut(d):
+            V, F = _mesh(d); m = trimesh.Trimesh(V.astype(np.float64), F.astype(np.int64), process=False)
+            sec = m.section(plane_origin=[0, 0, zc], plane_normal=[0, 0, 1])
+            return [] if sec is None else [q for q in sec.discrete if len(q) > 2]
+        for q in cut(S['frame']):
+            if q[:, 0].mean() < -50 and q[:, 1].min() < 96: ax.plot(q[:, 0], q[:, 1], '-', color='#2b2f36', lw=1.0)
+        w = _f32(S['wall']).reshape(-1, 3); r = _u8(S['rho'])[:len(w)] > 127
+        cu = w[r & (np.abs(w[:, 2] - zc) <= 0.6) & (w[:, 0] < -50) & (w[:, 1] < 95)]
+        ax.scatter(cu[:, 0], cu[:, 1], s=7, color='#e08a3c', label='구리 시트 (단면 위치)', zorder=2, marker='s', lw=0)
         lab = []
         for p in S['moving'] or []:
-            a0, a1 = _box(p)
-            ax.add_patch(Rectangle((a0[0], a0[1]), a1[0] - a0[0], a1[1] - a0[1], fc=p['color'], ec='k', lw=0.6, alpha=0.85, zorder=3))
-            lab.append([(a0[1] + a1[1])/2, (a0[1] + a1[1])/2, a1[0], p['ko']])
+            qs = cut(p)
+            for q in qs: ax.fill(q[:, 0], q[:, 1], fc=p['color'], ec='k', lw=0.6, alpha=0.9, zorder=3)
+            if qs:
+                Q = np.vstack(qs); lab.append([Q[:, 1].mean(), Q[:, 1].mean(), Q[:, 0].max(), p['ko']])
         lab.sort()
         for i in range(1, len(lab)): lab[i][1] = max(lab[i][1], lab[i - 1][1] + 8)
         for yc, yt, xr, ko in lab:
             ax.annotate(ko, (xr, yc), (-54, yt), fontsize=8.5, va='center', arrowprops=dict(arrowstyle='-', color='#555', lw=0.6), zorder=4)
-        ax.axvline(-64.0, color='#c99', lw=0.8, ls=':'); ax.text(-63.6, 92, '머리 쪽 →', fontsize=8.5, color='#a55')
+        ax.text(0.98, 0.105, f'z = {zc:.1f} mm 수평 단면\n(윗벽 · 아랫벽 시트는 펼친 그림)', transform=ax.transAxes, fontsize=7.5, va='bottom', ha='right', color='#555')
+        lo = np.array([-82.0, 0.0]); hi = np.array([-56.0, 96.0])
+        ax.annotate('머리 쪽', (-52, 90), (-62, 90), fontsize=8.5, color='#a55', va='center', arrowprops=dict(arrowstyle='->', color='#a55', lw=0.8))
         ax.set_xlim(lo[0], -34); ax.set_ylim(lo[1], hi[1]); ax.set_aspect('equal'); ax.grid(alpha=0.15); ax.tick_params(labelsize=8)
         r = S['rec']
         ax.text(0.02, 0.01, f'머리 쪽 면 {r["skin"]:.1f} °C · 기기 최고 {r["tmax"]:.1f} °C · 배터리 {r["batt"]:.1f} °C\n무게 {S["mass"]} g · 구리 두께 {r.get("t_um", 0):.0f} µm (0.5 mm 정밀 계산)',
                 transform=ax.transAxes, fontsize=9, va='bottom', bbox=dict(fc='white', ec='#ccc'))
-    ax1 = fig.add_axes([0.25, 0.05, 0.21, 0.52]); section(ax1, P, '단면 (위에서) — 특허 구조')
-    ax2 = fig.add_axes([0.47, 0.05, 0.21, 0.52]); section(ax2, O, '단면 (위에서) — 최적 설계')
-    ax2.legend(loc='upper right', fontsize=8.5, title='CAD 형상' if O.get('cad') else None, title_fontsize=8)
+    ax1 = fig.add_axes([0.25, 0.05, 0.21, 0.52]); section(ax1, P, '단면 (위에서 자름) — 특허 구조')
+    ax2 = fig.add_axes([0.47, 0.05, 0.21, 0.52]); section(ax2, O, '단면 (위에서 자름) — 최적 설계')
+    ax2.legend(loc='upper right', bbox_to_anchor=(1.0, 0.90), fontsize=8.5, title='CAD 형상' if O.get('cad') else None, title_fontsize=8)
     # ---- 오른쪽 아래: 표 (치수 · 성능) + 표제란
     ax = fig.add_axes([0.70, 0.30, 0.28, 0.27]); ax.axis('off')
     pr, orr = P['rec'], O['rec']
