@@ -177,3 +177,80 @@ def descend(sur, x0, mass_max, t_batt, steps=60, lr=0.04, kappa=1.0, check_every
         m1 = 0.9*m1 + 0.1*gu; v1 = 0.999*v1 + 0.001*gu**2
         u = np.clip(u - lr*(m1/(1 - 0.9**(it + 1)))/(np.sqrt(v1/(1 - 0.999**(it + 1))) + 1e-12), 0, 1)
     return hist, sur
+
+
+# ---------------------------------------------------------------- 능동 학습 + 파레토 (머리 쪽 면 ↔ 기기 전체 최고)
+def front(P):
+    """P (n, 2) 둘 다 낮을수록 좋음 → 파레토 점 번호 (머리 쪽 오름차순)."""
+    o = np.argsort(P[:, 0]); best = np.inf; keep = []
+    for i in o:
+        if P[i, 1] < best - 1e-9:
+            keep.append(i); best = P[i, 1]
+    return np.array(keep, int)
+
+def hv(F, ref):
+    """2목표 초부피 (F: 파레토 점, 머리 쪽 오름차순)."""
+    if len(F) == 0: return 0.0
+    F = F[np.argsort(F[:, 0])]; a = np.r_[F[:, 0], ref[0]]
+    return float(sum((a[i + 1] - a[i])*max(0.0, ref[1] - F[i, 1]) for i in range(len(F)) if F[i, 0] < ref[0]))
+
+def hvi(C, F, ref):
+    """후보 C (m, 2) 각각이 파레토 F 에 더하는 초부피 (벡터)."""
+    F = F[np.argsort(F[:, 0])]
+    box = np.clip(ref[0] - C[:, 0], 0, None)*np.clip(ref[1] - C[:, 1], 0, None)
+    if len(F) == 0: return box
+    a = np.maximum(F[None, :, 0], C[:, None, 0]); b = np.maximum(F[None, :, 1], C[:, None, 1])
+    a = np.minimum(a, ref[0]); b = np.minimum(b, ref[1])
+    an = np.concatenate([a[:, 1:], np.full((len(C), 1), ref[0])], 1)
+    inter = ((an - a).clip(0)*(ref[1] - b).clip(0)).sum(1)
+    return box - inter
+
+def real_points(data, mass_max, t_batt):
+    D = [d for d in data if 'error' not in d['y'] and d['y']['mass'] <= mass_max and d['y']['batt'] <= t_batt and d['y'].get('pen', 0) <= 20]
+    return D, np.array([[d['y']['skin'], d['y']['tmax']] for d in D]) if D else np.zeros((0, 2))
+
+def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=1.0, seed=3, on_round=None):
+    """라운드마다: 물리 AI 학습 → 후보 n 개 예측 → 조건 충족 후보 중 '낙관 예측(평균 - kappa·불확실성)'이 파레토를 가장 넓히는 q 개
+    → 실제 3D 열계산 → 학습 데이터에 더함. 이 과정에서 실제 계산으로 확인된 점만 파레토로 인정."""
+    rng = np.random.default_rng(seed)
+    hist = []
+    for r in range(rounds):
+        t0 = time.time()
+        sur = Surrogate(data, seed=r)
+        X = np.empty((n, len(FEAT)))
+        for i, kk in enumerate(FEAT[:5]):
+            X[:, i] = rng.uniform(*GM.SHAPE_RANGE[kk], n)
+        X[:, 5:7] = rng.random((n, 2)); X[:, 7] = (rng.random(n) > 0.5)
+        P, U = sur.predict(X)
+        ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
+        L = np.stack([P[:, 0] - kappa*U[:, 0], P[:, 3] - kappa*U[:, 3]], 1)
+        idx = np.where(ok)[0]
+        _, Freal = real_points(data, mass_max, t_batt)
+        F = Freal[front(Freal)] if len(Freal) else Freal
+        hv0 = hv(F, ref)
+        cand = idx[np.argsort(L[idx, 0] + L[idx, 1])[:20000]]           # 계산 줄이려 먼저 2만 개로
+        picks = []; Ff = F.copy()
+        for _ in range(q):
+            g = hvi(L[cand], Ff, ref)
+            j = int(np.argmax(g))
+            if g[j] <= 1e-9:
+                j = int(np.argmin(L[cand, 0] + L[cand, 1]))         # 더 넓힐 게 없으면 합이 가장 낮은 것 (탐색 지속)
+            i = cand[j]; picks.append(i)
+            Ff = np.vstack([Ff, L[i]]); Ff = Ff[front(Ff)]
+            cand = np.delete(cand, j)
+        t_ai = time.time() - t0
+        rec = dict(round=r + 1, n_data=len(data), hv=round(hv0, 3), test=sur.test, ai_s=round(t_ai, 1), picks=[])
+        for i in picks:
+            x = dict(zip(FEAT, X[i].tolist())); x['swap'] = float(round(x['swap']))
+            y = evaluate(x); data.append(dict(x=x, y=y, al=r + 1))
+            rec['picks'].append(dict(x={k: round(v, 3) for k, v in x.items()}, pred=dict(skin=round(float(P[i, 0]), 2), tmax=round(float(P[i, 3]), 2)),
+                                     real=dict(skin=round(y['skin'], 2), tmax=round(y['tmax'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2)),
+                                     ok=bool(y['mass'] <= mass_max and y['batt'] <= t_batt)))
+        _, Freal = real_points(data, mass_max, t_batt)
+        rec['hv_after'] = round(hv(Freal[front(Freal)], ref), 3)
+        hist.append(rec)
+        if on_round: on_round(rec)
+    GM.set_shape()
+    D, Pr = real_points(data, mass_max, t_batt)
+    fi = front(Pr)
+    return [D[i] for i in fi], hist

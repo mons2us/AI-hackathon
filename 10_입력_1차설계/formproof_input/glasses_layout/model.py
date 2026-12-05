@@ -125,6 +125,7 @@ class Model:
         for nme, p in parts.items():
             a, b = PT.lat_range(p, Yo)
             m = air & (so == p['side']) & (Yo >= p['y'][0]) & (Yo < p['y'][1]) & (Zo >= p['z'][0]) & (Zo < p['z'][1]) & (dpo >= a - 1e-6) & (dpo < b + self.h*0.5)
+            m &= owner == ''                                  # 먼저 놓인 부품 칸을 덮어쓰지 않음 (발열이 다른 부품 안에 남는 오류 방지)
             if not m.any():
                 m = air & (so == p['side']) & (np.abs(Yo - np.mean(p['y'])) < self.h) & (np.abs(Zo - np.mean(p['z'])) < self.h) & (np.abs(dpo - (a + b)/2) < self.h)
             k[m] = p['k']; owner[m] = nme

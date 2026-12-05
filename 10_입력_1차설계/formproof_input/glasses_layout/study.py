@@ -5,7 +5,7 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
-VERSION = 'glasses-layout-v3'
+VERSION = 'glasses-layout-v4b'
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -204,54 +204,80 @@ def _run(on_event, iters, fine, params, initial):
     ts = time.time(); sur = AI.Surrogate(data); t_train = round(time.time() - ts, 1)
     on_event(dict(kind='ai_model', test=sur.test, seconds=t_train, models=len(sur.models),
                   parity=[[round(float(a_), 2), round(float(b_), 2)] for a_, b_ in zip(sur.Yte[:, 0], sur.Pte[:, 0])]))
-    sr = AI.search(sur, mass_max=mass_max, t_batt=OP.T_BATT, w_all=OP.W_ALL)
-    on_event(dict(kind='ai_search', n=sr['n'], seconds=sr['seconds'], n_ok=sr['n_ok'],
-                  picks=[dict(x={k_: round(v_, 3) for k_, v_ in p['x'].items()}, pred={k_: round(v_, 2) for k_, v_ in p['pred'].items()}) for p in sr['picks']]))
-    checks = []
-    for i, p in enumerate(sr['picks']):
-        y = AI.evaluate(p['x'])
-        ok = y['mass'] <= mass_max + 1e-6 and y['batt'] <= OP.T_BATT and y['pen'] <= 20
-        checks.append(dict(i=i, x=p['x'], pred=p['pred'], real=dict(skin=round(y['skin'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2), tmax=round(y['tmax'], 2),
-                                                                    J=round(y['skin'] + OP.W_ALL*y['tmax'], 2)), ok=ok, lay=y['lay']))
-        on_event(dict(kind='ai_check', **{k_: v_ for k_, v_ in checks[-1].items() if k_ != 'lay'}))
-    GM.set_shape()
-    okc = [c for c in checks if c['ok']] or checks
-    pick = min(okc, key=lambda c: c['real']['J'])
-    out['ai'] = dict(n_data=len(pts), src=src, test=sur.test, search=dict(n=sr['n'], seconds=sr['seconds'], n_ok=sr['n_ok']),
-                     checks=[{k_: v_ for k_, v_ in c.items() if k_ != 'lay'} for c in checks], pick=pick['i'])
-    # ⑤-2 고른 형상에서 미분 최적화 (시트 모양 + 부품 위치)
-    shape = {k_: pick['x'][k_] for k_ in GM.SHAPE0}; swap = bool(pick['x']['swap'])
-    GM.set_shape(shape)
-    M2 = MD.Model(1.0, swap=swap)
-    on_event(dict(kind='stage', stage='opt', note='고른 형상에서 adjoint 미분으로 시트 모양 · 부품 위치를 찾는 중'))
-    on_event(dict(kind='scene', **scene_assets(M2), shape={k_: round(v_, 3) for k_, v_ in shape.items()}, swap=swap))
-    def onf(rec, rho, S2):
-        frame('opt', rec, rho, S2, rec['lay'], swap)
-    R = OP.run(M2, iters=iters, on_frame=onf, log=None, lay0=pick['lay'])
-    pb2 = R['pb']; opt_rho = (R['rho'] > 0.5).astype(float); opt_lay = R['lay']
-    tb = OP.t_for_mass(M2, opt_rho); S = pb2.solve(opt_lay, opt_rho, tb, adj=False)
-    out['opt_binary'] = dict(t_um=round(tb*1e3, 1), **{k_: round(S[k_], 2) for k_ in KEYS})
-    out['opt'] = dict(lay=opt_lay, shape=shape, swap=swap, mass=round(M2.mass(OP.CU_G), 1), **{k_: R['hist'][-1][k_] for k_ in ('skin', 'batt', 'cpu', 'tmax', 't_um', 'area')})
-    frame('final', dict(label='최적 (형상 + 배치 + 0/1 시트)', **out['opt_binary']), opt_rho, S, opt_lay, swap)
-    on = opt_rho > 0.5; sd = np.sign(pb2.Xw)
+    # 능동 학습: 물리 AI 제안 → 실제 계산 → 재학습 (라운드마다), 파레토 = 실제 계산으로 확인된 점만
+    ref = np.array([prec['skin'] + 1.0, prec['tmax'] + 1.0])
+    D0, P0 = AI.real_points(data, mass_max, OP.T_BATT)
+    on_event(dict(kind='al_start', ref=ref.round(2).tolist(), pts=P0.round(2).tolist(), patent=[prec['skin'], prec['tmax']],
+                  front=P0[AI.front(P0)].round(2).tolist() if len(P0) else []))
+    data = list(data)
+    def on_round(rec):
+        on_event(dict(kind='al_round', **{k_: v_ for k_, v_ in rec.items() if k_ != 'test'}, mae=rec['test']['mae'], r2=rec['test']['r2']))
+    Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=8, q=4, on_round=on_round)
+    Fp = np.array([[d['y']['skin'], d['y']['tmax']] for d in Fd])
+    on_event(dict(kind='pareto', front=[dict(skin=round(d['y']['skin'], 2), tmax=round(d['y']['tmax'], 2), mass=round(d['y']['mass'], 2), batt=round(d['y']['batt'], 2),
+                                             al=d.get('al'), x={k_: round(v_, 3) for k_, v_ in d['x'].items()}) for d in Fd]))
+    # 출발점 3 개: 목표값(머리 쪽 + w × 기기 최고) 최소 · 머리 쪽 최소 · 기기 최고 최소
+    Jv = Fp[:, 0] + OP.W_ALL*Fp[:, 1]
+    order = [int(np.argmin(Jv)), int(np.argmin(Fp[:, 0])), int(np.argmin(Fp[:, 1]))]
+    for i in np.argsort(Jv):
+        if len(set(order)) >= 3: break
+        order.append(int(i))
+    starts = list(dict.fromkeys(order))[:3]
+    out['ai'] = dict(n_data0=len(pts), src=src, test=sur.test, rounds=[{k_: v_ for k_, v_ in r_.items() if k_ != 'test'} for r_ in al_hist], n_real_al=sum(len(r_['picks']) for r_ in al_hist),
+                     front=[dict(skin=round(d['y']['skin'], 2), tmax=round(d['y']['tmax'], 2), mass=round(d['y']['mass'], 2)) for d in Fd],
+                     starts=[dict(skin=round(float(Fp[i, 0]), 2), tmax=round(float(Fp[i, 1]), 2), why=w_) for i, w_ in zip(starts, ['목표값 최소', '머리 쪽 최소', '기기 최고 최소'])])
+    # ⑤-2 출발점마다 미분 최적화 (1 mm) → 가장 좋은 것
+    runs = []
+    for si, i in enumerate(starts):
+        d = Fd[i]; shape = {k_: d['x'][k_] for k_ in GM.SHAPE0}; swap = bool(d['x']['swap'])
+        GM.set_shape(shape); Mk = MD.Model(1.0, swap=swap)
+        on_event(dict(kind='stage', stage='opt', note=f'출발점 {si + 1} / {len(starts)}: adjoint 미분으로 시트 모양 · 부품 위치'))
+        on_event(dict(kind='scene', **scene_assets(Mk), shape={k_: round(v_, 3) for k_, v_ in shape.items()}, swap=swap, start=si + 1))
+        def onf(rec, rho, S2, si=si, swap=swap):
+            if rec['it'] % 3 == 0 or rec['it'] == rec['iters']:
+                frame('opt', dict(rec, start=si + 1), rho, S2, rec['lay'], swap)
+        Rk = OP.run(Mk, iters=iters, on_frame=onf, log=None, lay0=d['y']['lay'])
+        rb = (Rk['rho'] > 0.5).astype(float); tb = OP.t_for_mass(Mk, rb); Sb = Rk['pb'].solve(Rk['lay'], rb, tb, adj=False)
+        runs.append(dict(start=si + 1, why=out['ai']['starts'][si]['why'], shape=shape, swap=swap, lay=Rk['lay'], rho=Rk['rho'], M=Mk, J=Sb['J'],
+                         res={k_: round(Sb[k_], 2) for k_ in KEYS}, mass=round(Mk.mass(OP.CU_G), 1)))
+        on_event(dict(kind='start_done', start=si + 1, **{k_: round(Sb[k_], 2) for k_ in ('skin', 'tmax', 'batt', 'J')}))
+    win = min(runs, key=lambda r_: r_['J'])
+    out['starts'] = [dict(start=r_['start'], why=r_['why'], shape={k_: round(v_, 3) for k_, v_ in r_['shape'].items()}, swap=r_['swap'], mass=r_['mass'], **r_['res']) for r_ in runs]
+    shape, swap, opt_lay, M2 = win['shape'], win['swap'], win['lay'], win['M']
+    rho_c = (win['rho'] > 0.5).astype(float)
+    out['opt_coarse'] = dict(start=win['start'], **win['res'])
+    # ⑥-1 0.5 mm 격자에서 adjoint 다듬기 (같은 형상 · 위치, 시트만)
+    on_event(dict(kind='stage', stage='fine', note='0.5 mm 격자 (약 50만 칸) 에서 시트 모양 다듬기 — adjoint'))
+    GM.set_shape(shape); Mf2 = MD.Model(0.5, swap=swap)
+    on_event(dict(kind='scene', **scene_assets(Mf2), shape={k_: round(v_, 3) for k_, v_ in shape.items()}, swap=swap, fine=True))
+    from scipy.spatial import cKDTree
+    Pc = np.stack([M2.Xo[M2.wcell], M2.Yo[M2.wcell], M2.Zo[M2.wcell]], 1); Pf = np.stack([Mf2.Xo[Mf2.wcell], Mf2.Yo[Mf2.wcell], Mf2.Zo[Mf2.wcell]], 1)
+    _, jj = cKDTree(Pc).query(Pf); x0f = np.clip(win['rho'][jj], 0.02, 0.98)
+    def onff(rec, rho, S2):
+        frame('fine', dict(rec, fine=True), rho, S2, opt_lay, swap)
+    Rf = OP.run(Mf2, iters=20, on_frame=onff, log=None, lay0=opt_lay, x0=x0f, move_every=0, beta0=8.0, lr=0.03)
+    rho_f = (Rf['rho'] > 0.5).astype(float)
+    vopt, Sf = OP.verify(Mf2, opt_lay, rho_f)
+    vtr, _ = OP.verify(Mf2, opt_lay, OP.transfer(M2, rho_c, Mf2))           # 다듬기 전 (1 mm 결과를 옮긴 것)
+    frame('final', dict(label='최적 (형상 + 배치 + 0/1 시트, 0.5 mm)', **{k_: vopt[k_] for k_ in ('skin', 'batt', 'cpu', 'tmax')}, t_um=vopt['t_um']), rho_f, Sf, opt_lay, swap)
+    out['opt_binary'] = dict(**vopt); out['opt_transfer'] = vtr
+    out['opt'] = dict(lay=opt_lay, shape=shape, swap=swap, mass=win['mass'], start=win['start'], **{k_: vopt[k_] for k_ in ('skin', 'batt', 'cpu', 'tmax', 't_um')})
+    sd = np.sign(Mf2.Xo[Mf2.wcell]); dpw = Mf2.dp[Mf2.occ][Mf2.wcell]; on = rho_f > 0.5
     out['sheet_where'] = [dict(side='왼쪽' if s_ < 0 else '오른쪽', face=nm, cells=int((on & (sd == s_) & mm).sum()))
-                          for s_ in (-1, 1) for nm, mm in (('머리 쪽 벽', pb2.dpw < -1.5), ('바깥 벽', pb2.dpw > 1.5), ('위 · 아래 벽', np.abs(pb2.dpw) <= 1.5))]
-    # ⑥ 정밀 판정 + 비교 (형상은 특허 그대로 두고 배치 · 시트만 미분 최적화)
-    on_event(dict(kind='stage', stage='verify', note='비교용: 형상은 특허 그대로 두고 배치 · 시트만 미분 최적화'))
+                          for s_ in (-1, 1) for nm, mm in (('머리 쪽 벽', dpw < -1.5), ('바깥 벽', dpw > 1.5), ('위 · 아래 벽', np.abs(dpw) <= 1.5))]
+    # ⑥-2 비교 (형상은 특허 그대로) + 정밀 판정
+    on_event(dict(kind='stage', stage='verify', note='비교용: 형상은 특허 그대로 두고 배치 · 시트만 미분 최적화 → 0.5 mm 정밀 판정'))
     GM.set_shape(); M1 = MD.Model(1.0)
     R1 = OP.run(M1, iters=iters, on_frame=None, log=None)
     r1 = (R1['rho'] > 0.5).astype(float); t1 = OP.t_for_mass(M1, r1); S1 = R1['pb'].solve(R1['lay'], r1, t1, adj=False)
     out['same_shape'] = dict(lay=R1['lay'], **{k_: round(S1[k_], 2) for k_ in KEYS})
     if fine:
-        on_event(dict(kind='stage', stage='verify', note='정밀 판정: 0.5 mm 격자 (약 50만 칸) 로 다시 계산'))
         v = {}
         Mf = MD.Model(0.5)
         v['none'] = OP.verify(Mf, lay0, np.zeros(len(Mf.wcell)))[0]
         v['patent'] = OP.verify(Mf, lay0, OP.transfer(M, prho, Mf))[0]
         v['same_shape'] = OP.verify(Mf, R1['lay'], OP.transfer(M1, r1, Mf))[0]
-        GM.set_shape(shape); Mf2 = MD.Model(0.5, swap=swap)
-        v['opt'] = OP.verify(Mf2, opt_lay, OP.transfer(M2, opt_rho, Mf2))[0]
-        GM.set_shape()
+        v['opt'] = vopt; v['opt_transfer'] = vtr
         out['fine'] = dict(h=0.5, cells=int(Mf.n), **v)
     GM.set_shape()
     out['elapsed_s'] = round(time.time() - t0, 1)

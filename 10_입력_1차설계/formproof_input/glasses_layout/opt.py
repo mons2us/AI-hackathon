@@ -99,15 +99,14 @@ def t_for_mass(M, rho):
 
 T_MIN, T_MAX = 0.012, 0.10          # 시트 두께 범위 mm (가정: 구리 박 12 µm ~ 0.1 mm)
 
-def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4):
+def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4, beta0=1.0, lr=0.05):
     """구리 질량은 늘 CU_G: 두께 t = CU_G / (덮인 면적 × 밀도) — 넓게 깔면 얇아지고 좁게 깔면 두꺼워진다."""
     pb = Problem(M)
     lay = dict(lay0 or pb.lay)
     n = len(M.wcell)
     x = np.full(n, 0.3) if x0 is None else x0.copy()
-    beta = 1.0
+    beta = beta0
     m1 = np.zeros(n); v1 = np.zeros(n)
-    lr = 0.05
     lam_b, mu_b = 0.0, 2.0
     A_lo, A_hi = CU_G/(T_MAX*M.h**2*MD.CU_DENS), CU_G/(T_MIN*M.h**2*MD.CU_DENS)
     hist = []
