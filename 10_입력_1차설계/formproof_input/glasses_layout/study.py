@@ -178,7 +178,7 @@ def _run(on_event, iters, fine, params, initial):
     frame('patent', dict(prec, label='특허 구조 (같은 구리 질량에서 가장 좋은 범위)'), prho, S, lay0)
     if initial:
         return dict(version=VERSION, params=params, initial=True, none=base,
-                    patent=dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS}),
+                    patent=dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], mass=round(M.mass(OP.CU_G), 1), **{k_: prec[k_] for k_ in KEYS}),
                     elapsed_s=round(time.time() - t0, 1))
     patent_rec = dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS})
     mass0 = M.mass(OP.CU_G); mass_max = mass0 + params['mass_add']

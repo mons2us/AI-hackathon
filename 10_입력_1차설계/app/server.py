@@ -427,6 +427,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._optimize()
         if urlparse(self.path).path == "/api/layout_run":              # AI 글래스 부품 배치 최적화 (layout.html)
             return self._layout_run()
+        if urlparse(self.path).path == "/api/layout_files":            # AI 글래스 결과 파일 (비교 도면 PNG · PDF, STL)
+            return self._layout_files()
         if urlparse(self.path).path == "/api/opt_run":                 # 간이 물리 최적화 실행 (optimize.html)
             return self._opt_run()
         if urlparse(self.path).path == "/api/spec":
@@ -539,6 +541,29 @@ class Handler(BaseHTTPRequestHandler):
 
         threading.Thread(target=work, daemon=True).start()
         return self._send(200, {"job": jid, "mode": mode, "has_memo": os.path.exists(memo)})
+
+    def _layout_files(self):
+        """{params} → 저장된 최적화 기록으로 비교 도면 · 3D 파일을 만들어 (같은 사양이면 이미 만든 것) 주소를 돌려줌."""
+        from formproof_input.glasses_layout import study, patent, drawing
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            params = patent.params(req.get("params")); key = patent.key(params)
+            memo = os.path.join(os.path.dirname(study.ASSET), f"run_{study.VERSION}_{key}.json")
+            if not os.path.exists(memo):
+                return self._send(404, {"error": "이 사양의 최적화 기록이 없습니다 — 물리 기반 최적화를 먼저 실행하세요"})
+            rid = f"glasses_{study.VERSION}_{key}"; out = os.path.join(RUNS, rid)
+            names = dict(png="glasses_drawing.png", pdf="glasses_drawing.pdf", stl="glasses_opt_housing.stl", asm="glasses_opt_assembly.stl", patent_stl="glasses_patent_housing.stl")
+            t0 = time.time()
+            if not all(os.path.exists(os.path.join(out, f)) for f in names.values()) or os.path.getmtime(os.path.join(out, names["png"])) < os.path.getmtime(memo):
+                with open(memo, encoding="utf-8") as f:
+                    M = json.load(f)
+                A = study.assets()
+                drawing.make(M, A, out)
+            return self._send(200, {"files": {k: f"/runs/{rid}/{v}" for k, v in names.items()}, "seconds": round(time.time() - t0, 1)})
+        except Exception as e:                                      # noqa: BLE001
+            traceback.print_exc()
+            return self._send(500, {"error": f"파일 만들기 실패: {e}"})
 
     def _opt_run(self):
         """간이 물리 최적화 시작: {run_id} (이미 만든 초기 설계) 또는 {template} (먼저 초기 설계), iters, vol_frac."""

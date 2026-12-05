@@ -508,7 +508,7 @@ function renderAll(){
   cam2.quaternion.copy(cam.quaternion);cam2.position.copy(V3.mc).addScaledVector(fwd,-d);
   cam2.position.addScaledVector(new THREE.Vector3(0,1,0).applyQuaternion(cam.quaternion),-0.06*2*d*Math.tan(cam.fov*Math.PI/360)*V3.k);  // 색 막대 몫만큼 부품을 살짝 위로
   cam2.fov=2*Math.atan(Math.tan(cam.fov*Math.PI/360)*V3.k)*180/Math.PI;
-  V3.small.forEach((s,i)=>{if(!s.mat)return;V3.mount.material=s.mat;drawInto($(SMALL[i]),cam2);});
+  if(V3.smallDraw)V3.smallDraw(cam2);else V3.small.forEach((s,i)=>{if(!s.mat)return;V3.mount.material=s.mat;drawInto($(SMALL[i]),cam2);});   // AI 글래스: glasses_native.js 가 창 3개를 그림
   V3.mount.material=V3.baseMat;R.shadowMap.autoUpdate=true;vis.forEach(([o,v])=>o.visible=v);
 }
 // ---------- 네비게이션: 메인과 같은 방향, 장면 전체(자전거 · 제품)가 들어가게 멀리서 본 그림 + 지금 메인 창에 보이는 곳(파란 네모)
@@ -778,16 +778,11 @@ async function makeSpec(keepEdits){
 $('#bSpec').onclick=()=>makeSpec(false);
 $('#bConfirm').onclick=()=>{if(!S.spec||S.spec.stale)return;S.spec.confirmed=true;showSpec(S.spec.data,false);};
 /* ---------- 입력 특허 (AI 글래스 부품 배치): 초기 설계 · 물리 최적화를 같은 화면 오른쪽 영역에서 (/layout?embed=1) ---------- */
-function layOff(){const v=$('#views');if(v.classList.contains('lay')){v.classList.remove('lay');}}
-async function glassesRun(){
-  const v=$('#views');let fr=$('#layFrame');
-  if(!fr){fr=document.createElement('iframe');fr.id='layFrame';fr.title='AI 글래스 부품 배치';fr.src='/layout?embed=1';v.appendChild(fr);
-    await new Promise(ok=>fr.addEventListener('load',ok,{once:true}));}
-  v.classList.add('lay');$('#empty').style.display='none';
-  for(let i=0;i<100&&!(fr.contentWindow.FP&&fr.contentWindow.FP.ready);i++)await new Promise(ok=>setTimeout(ok,100));
+function layOff(){const v=$('#views');if(v.classList.contains('lay')){v.classList.remove('lay');}if(window.G_GLS&&G_GLS.on){G_GLS.exit();S.optLast=null;}}
+async function glassesRun(){            // 입력 특허 → AI 글래스: 메인 GUI 부품 그대로 (glasses_native.js)
   const p={};for(const [k,val] of Object.entries(S.spec.edits||{}))p[k]=val;
-  S.lay={busy:true};updateActs();
-  fr.contentWindow.FP.initial(p);
+  S.rep={kind:'glasses',template:{id:'GLS',name:'AI 글래스'},files:{}};
+  return G_GLS.initial(p);
 }
 window.addEventListener('message',e=>{const m=e.data;if(!m||!m.fp)return;
   if(m.step!=null)setStep(m.step);
@@ -942,6 +937,7 @@ function histPoint(it,useV0){const v={};optRows().forEach(m=>{v[m.key]=ratioOf(m
 function spark(){
   const c=$('#optSpark');if(!c||!c.clientWidth)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
   if(c.width!==Math.round(W*dpr)||c.height!==Math.round(H*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);}
+  if(window.G_GLS&&G_GLS.on&&(S.opt||S.optLast||{}).gls)return G_GLS.spark();
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
   if((S.opt||S.optLast||{}).dim)return sparkDim(c,g,W,H);
   const O=S.opt||S.optLast||{},h=O.hist||[],N=O.iters||120,NX=N*1.75,L=8,Rr=8,T=18,B=14,pw=W-L-Rr,ph=H-T-B,rows=optRows();
@@ -1053,7 +1049,7 @@ async function finishOpt(r){
 // 초기 ↔ 최적 비교 (같은 색 척도): 3 줄(흔들림 · 충격 · 온도) × 2 칸(초기 · 최적)
 const CMP_ROWS=[['shake','흔들림'],['stress','충격 때 걸리는 힘'],['temp','폰 온도 상승']];
 function cmpToggle(on){
-  const C=V3.cmp;if(!C)return;C.on=on;$('#vCmp').classList.toggle('on',on);
+  const C=V3.cmp;if(!C)return;if(C.toggle)return C.toggle(on);C.on=on;$('#vCmp').classList.toggle('on',on);
   const ov=$('#cmpOv');ov.hidden=!on;$('#ovl3d').hidden=on;
   if(on){
     if(!C.mats){C.mats=CMP_ROWS.filter(([k])=>C.heatA.fields[k]&&C.heatB.fields[k]).map(([k,t])=>({k,t,a:heatMaterial(C.heatA,k),b:heatMaterial(C.heatB,k)}));
@@ -1065,6 +1061,7 @@ function cmpToggle(on){
   }else if(S.optLast&&S.optLast.mf!=null)guide('4 물리 최적화 완료',`무게 ${fmt(S.optLast.m0)} → ${fmt(S.optLast.mf)} g`);
 }
 function cmpRender(){
+  if(V3.cmp.draw)return V3.cmp.draw();
   const C=V3.cmp,{cam,ctl,R}=V3,camC=V3.camC||(V3.camC=new THREE.PerspectiveCamera(25,1,1,40000));
   const vis=[V3.bike,V3.ground,V3.handlebar,V3.holder,...V3.aux].filter(Boolean).map(o=>[o,o.visible]);vis.forEach(([o])=>o.visible=false);
   const geo0=V3.mount.geometry,mat0=V3.mount.material,q=cam.quaternion.clone().invert(),d=cam.position.distanceTo(ctl.target),b=C.box,fwd=new THREE.Vector3(0,0,-1).applyQuaternion(cam.quaternion);
@@ -1203,6 +1200,7 @@ async function dimOpt(run,targets,jPre){
   finally{S.opt=null;updateOpt();updateActs();}
 }
 $('#optimize').onclick=async()=>{
+  if(window.G_GLS&&G_GLS.on)return G_GLS.optimize();   // AI 글래스 (입력 특허)
   const rep=S.rep;if(!rep||!S.sel.size||S.opt)return;
   const run=(rep.files['handoff.zip']||'').split('/')[2];
   const targets=[...S.sel].sort((a,b)=>a-b).map(i=>S.rows[i].key).filter(Boolean);
@@ -1362,6 +1360,7 @@ guide(...GUIDE[0]);
 document.addEventListener('keydown',e=>{if(!QS.has('video')||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
   const i='123'.indexOf(e.key);if(i>=0)playDemo(i);});
 </script>
+<script src="/static/glasses_native.js"></script>   <!-- AI 글래스 (입력 특허): 메인 GUI 부품으로 -->
 <script src="/static/pro.js"></script>   <!-- 툴형 화면 (?ui=pro) -->
 </body>
 </html>
