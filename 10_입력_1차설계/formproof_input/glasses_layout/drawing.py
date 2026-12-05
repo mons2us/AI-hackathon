@@ -12,13 +12,13 @@ def _pick(memo, assets):
     """특허 상태 (장면 0 = assets, 'patent' 프레임) · 최적 상태 (마지막 장면, 'final' 프레임)."""
     ev = memo['events']; res = memo['result']
     pat = next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'patent')
-    fin = next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final')
+    fin = next((e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final_mfg'), None) or next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'final')
     sc = [e for e in ev if e['kind'] == 'scene'][-1]
     none = next(e for e in ev if e['kind'] == 'frame' and e['tag'] == 'none')
     P = dict(frame=assets['frame'], wall=assets['wall'], parts=assets['parts'], moving=pat.get('parts') or none['parts'], rho=pat['rho'],
              shape=dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0), swap=False, rec=res['fine']['patent'], mass=res['patent']['mass'])
     O = dict(frame=sc['frame'], wall=sc['wall'], parts=sc['parts'], moving=fin.get('parts'), rho=fin['rho'],
-             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=res['fine']['opt'], mass=res['opt']['mass'])
+             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('mfg', {}).items() if k not in ('rule', 'before', 'after', 'seconds')}), mass=res['opt']['mass'], mfg=res.get('mfg'))
     return P, O, res
 
 def _raster(V, F, a, b, lo, hi, px=0.25):
@@ -106,7 +106,7 @@ def make(memo, assets, out):
                 transform=ax.transAxes, fontsize=9, va='bottom', bbox=dict(fc='white', ec='#ccc'))
     ax1 = fig.add_axes([0.25, 0.05, 0.21, 0.52]); section(ax1, P, '단면 (위에서) — 특허 구조')
     ax2 = fig.add_axes([0.47, 0.05, 0.21, 0.52]); section(ax2, O, '단면 (위에서) — 최적 설계')
-    ax2.legend(loc='upper right', fontsize=8.5)
+    ax2.legend(loc='upper right', fontsize=8.5, title='제작 정리 후' if O.get('mfg') else None, title_fontsize=8)
     # ---- 오른쪽 아래: 표 (치수 · 성능) + 표제란
     ax = fig.add_axes([0.70, 0.08, 0.28, 0.48]); ax.axis('off')
     pr, orr = P['rec'], O['rec']
@@ -116,6 +116,7 @@ def make(memo, assets, out):
             ('뒤 배터리 칸 높이', '19 mm', f'{19*sh["pod"]:.1f} mm'),
             ('기판 62 · 배터리 60', '기판 머리 쪽 · 배터리 바깥', '배터리 머리 쪽 · 기판 바깥' if O['swap'] else '그대로'),
             ('구리 시트 (0.4 g 같게)', f'직사각형, {pr.get("t_um", 0):.0f} µm', f'최적 모양, {orr.get("t_um", 0):.0f} µm'),
+            *([('시트 조각 (제작 정리)', f'최적화 직후 {O["mfg"]["before"]["pieces"]}개', f'{O["mfg"]["after"]["pieces"]}개 · 최소 폭 {2*O["mfg"]["rule"]["r_min"]:g} mm')] if O.get('mfg') else []),
             ('머리 쪽 면 최고', f'{pr["skin"]:.1f} °C', f'{orr["skin"]:.1f} °C'), ('기기 최고 (프로세서)', f'{pr["tmax"]:.1f} °C', f'{orr["tmax"]:.1f} °C'),
             ('바깥 면 최고', f'{pr["outer"]:.1f} °C', f'{orr["outer"]:.1f} °C'), ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
             ('무게', f'{P["mass"]} g', f'{O["mass"]} g')]

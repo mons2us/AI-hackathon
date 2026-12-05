@@ -533,7 +533,8 @@ function drawNav(){
   if(!V3.navBg){V3.navBg=new THREE.Scene();V3.navBg.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({color:window.NAV_BG??0xffffff,transparent:true,opacity:window.NAV_BG!=null?.85:.55,depthTest:false,depthWrite:false})));V3.navOrtho=new THREE.OrthographicCamera(-1,1,1,-1,0,1);}
   R.setViewport(r.x,yy,r.w,r.h);R.setScissor(r.x,yy,r.w,r.h);R.autoClear=false;
   R.render(V3.navBg,V3.navOrtho);R.clearDepth();
-  const gv=V3.ground.visible;V3.ground.visible=false;camN.aspect=r.w/r.h;camN.updateProjectionMatrix();R.render(V3.scene,camN);V3.ground.visible=gv;
+  const gv=V3.ground.visible;V3.ground.visible=false;const nh=(V3.navHide||[]).map(o=>[o,o.visible]);nh.forEach(([o])=>o.visible=false);   // AI 글래스: 전체 보기에서 머리 뺌
+  camN.aspect=r.w/r.h;camN.updateProjectionMatrix();R.render(V3.scene,camN);V3.ground.visible=gv;nh.forEach(([o,v])=>o.visible=v);
   R.autoClear=true;
   // 메인 창에 보이는 곳: 초점 거리에서의 화면 네 귀퉁이 → 전체 보기 위치
   const m=$('#vMain'),am=m.clientWidth/Math.max(m.clientHeight,1),d=cam.position.distanceTo(ctl.target),hh=d*Math.tan(cam.fov*Math.PI/360),hw=hh*am;

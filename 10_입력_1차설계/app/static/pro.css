@@ -148,7 +148,7 @@ body.pro .files a#fOpt{background:var(--blue);border-color:var(--blue);color:#ff
 .pban{position:absolute;left:16px;top:14px;z-index:4;display:flex;align-items:center;gap:14px;background:rgba(14,19,27,.88);border:1px solid rgba(59,130,246,.6);border-radius:12px;padding:10px 18px;pointer-events:none;max-width:calc(100% - 300px);white-space:nowrap}
 .pban .big{font:800 26px "DejaVu Sans Mono",ui-monospace,monospace;color:#8fb3ff;white-space:nowrap}
 .pban .t{font-size:17px;font-weight:700;color:var(--ink)}.pban .t small{display:block;font-size:13.5px;font-weight:500;color:var(--ink2)}.pban em{font-style:normal;color:var(--amber);font-size:13.5px;margin-left:6px}
-.resbar{position:absolute;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:10px 18px;background:linear-gradient(90deg,rgba(43,209,151,.22),rgba(14,19,27,.92) 70%);border-bottom:1px solid rgba(43,209,151,.45);pointer-events:none}
+.resbar{user-select:none;position:absolute;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:10px 18px;background:linear-gradient(90deg,rgba(43,209,151,.22),rgba(14,19,27,.92) 70%);border-bottom:1px solid rgba(43,209,151,.45);pointer-events:none}
 .resbar .big{font:800 30px "DejaVu Sans Mono",ui-monospace,monospace;color:var(--green)}
 .resbar .t{font-size:20px;font-weight:700;color:var(--ink)}.resbar .t s{color:var(--ink3);font-weight:500}.resbar .t em{font-style:normal;color:var(--green)}
 .resbar .tg{margin-left:auto;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--green-s);color:var(--green);white-space:nowrap}
