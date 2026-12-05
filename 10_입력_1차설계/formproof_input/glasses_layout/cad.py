@@ -21,6 +21,9 @@ def face_of(M):
     _, _, zb = GM.path(Y); zc = (GM.TOP + zb)/2
     kind = np.where(dpw < -1.5, 0, np.where(dpw > 1.5, 1, np.where(Z > zc, 2, 3)))
     fid = np.where(np.sign(X) < 0, 0, 4) + kind
+    # 시트는 앞 하우징의 평평한 벽(높이 일정 · 경사 시작 전)에만: 경사진 목 부분 · 휜 다리로 넘어가면 평판에서 자른 직사각형이
+    # 비틀린 띠가 되어 붙일 수 없고, DXF 와 실제 모양이 달라짐
+    fid = np.where(Y <= GM.Y_E - 0.6, fid, -1)
     return fid, Y, Z
 
 def raster(p, fid, Y, Z):
@@ -47,7 +50,7 @@ def fit(on, fid, Y, Z):
 
 def search(pb, lay, fid, Y, Z, p0, on_step=None, sweeps=6):
     from . import opt as OP
-    M = pb.M; zlo, zhi = float(Z.min()), float(Z.max()); ylo, yhi = float(Y.min()), float(Y.max())
+    M = pb.M; v_ = fid >= 0; zlo, zhi = float(Z[v_].min()), float(Z[v_].max()); ylo, yhi = float(Y[v_].min()), float(Y[v_].max())
     n = [0]
     def J(p):
         r = raster(p, fid, Y, Z).astype(float); A = r.sum()
@@ -191,7 +194,7 @@ def soft(p, fid, Y, Z, w):
 def grad_search(pb, lay, fid, Y, Z, p0, iters=36, on_frame=None, log=print):
     """CAD 변수 p 에 대해 J = 머리 쪽 p-norm + W_ALL·기기 p-norm + 배터리 벌점 의 기울기 = (칸 기울기, adjoint) · (∂ρ/∂p, 칸 값 수치 미분)."""
     from . import opt as OP, model as MD
-    M = pb.M; zlo, zhi = float(Z.min()), float(Z.max()); ylo, yhi = float(Y.min()), float(Y.max())
+    M = pb.M; v_ = fid >= 0; zlo, zhi = float(Z[v_].min()), float(Z[v_].max()); ylo, yhi = float(Y[v_].min()), float(Y[v_].max())
     keys = [(i, k) for i in sorted(p0) if p0[i][1] - p0[i][0] >= MIN_L for k in ((0, 1) if i % 4 >= 2 else (0, 1, 2, 3))]
     x = np.array([p0[i][k] for i, k in keys], float); m1 = np.zeros_like(x); v1 = np.zeros_like(x)
     A_lo, A_hi = OP.CU_G/(OP.T_MAX*M.h**2*MD.CU_DENS), OP.CU_G/(OP.T_MIN*M.h**2*MD.CU_DENS)
@@ -262,7 +265,7 @@ def postprocess2(memo_path, backup_path=None):
         frames.append(dict(kind='frame', tag='cad', rho=study._b64((raster(p, fidf, Yf, Zf)*255).astype(np.uint8)),
                            rec=dict(it=n, step=step, skin=round(S['skin'], 2), tmax=round(S['tmax'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1))))
     starts = [('1 mm 자유 형상(① 미분 결과)을 직사각형으로 맞춤', fit(on1, fid, Y, Z))]
-    pp = {i: [0.0, 0.0, 0.0, 0.0] for i in range(8)}; pp[0] = [12.0, 72.0, float(Z.min()), float(Z.max())]; pp[1] = list(pp[0])
+    pp = {i: [0.0, 0.0, 0.0, 0.0] for i in range(8)}; pp[0] = [12.0, min(72.0, GM.Y_E - 0.6), float(Z[fid >= 0].min()), float(Z[fid >= 0].max())]; pp[1] = list(pp[0])
     starts.append(('특허 310 직사각형 (왼쪽 머리 쪽 · 바깥 12–72 mm)', pp))
     res = []
     for why, p0 in starts:
