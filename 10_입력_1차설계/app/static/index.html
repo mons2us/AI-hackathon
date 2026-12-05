@@ -514,7 +514,7 @@ function renderAll(){
 // ---------- 네비게이션: 메인과 같은 방향, 장면 전체(자전거 · 제품)가 들어가게 멀리서 본 그림 + 지금 메인 창에 보이는 곳(파란 네모)
 function navBox(){
   if(V3.navB)return V3.navB;
-  const b=new THREE.Box3();[V3.bike,V3.handlebar,V3.mount,V3.holder,...V3.aux].filter(o=>o&&o.visible).forEach(o=>b.expandByObject(o));
+  const b=new THREE.Box3();[V3.bike,V3.handlebar,V3.mount,V3.holder,...V3.aux].filter(o=>o&&o.visible).forEach(o=>b.expandByObject(o));(V3.navShow||[]).forEach(o=>b.expandByObject(o));
   return V3.navB=b.isEmpty()?null:b;
 }
 function drawNav(){
@@ -533,7 +533,7 @@ function drawNav(){
   if(!V3.navBg){V3.navBg=new THREE.Scene();V3.navBg.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({color:window.NAV_BG??0xffffff,transparent:true,opacity:window.NAV_BG!=null?.85:.55,depthTest:false,depthWrite:false})));V3.navOrtho=new THREE.OrthographicCamera(-1,1,1,-1,0,1);}
   R.setViewport(r.x,yy,r.w,r.h);R.setScissor(r.x,yy,r.w,r.h);R.autoClear=false;
   R.render(V3.navBg,V3.navOrtho);R.clearDepth();
-  const gv=V3.ground.visible;V3.ground.visible=false;const nh=(V3.navHide||[]).map(o=>[o,o.visible]);nh.forEach(([o])=>o.visible=false);   // AI 글래스: 전체 보기에서 머리 뺌
+  const gv=V3.ground.visible;V3.ground.visible=false;const nh=[...(V3.navHide||[]).map(o=>[o,o.visible,false]),...(V3.navShow||[]).map(o=>[o,o.visible,true])];nh.forEach(([o,,v])=>o.visible=v);   // AI 글래스: 전체 보기에만 머리
   camN.aspect=r.w/r.h;camN.updateProjectionMatrix();R.render(V3.scene,camN);V3.ground.visible=gv;nh.forEach(([o,v])=>o.visible=v);
   R.autoClear=true;
   // 메인 창에 보이는 곳: 초점 거리에서의 화면 네 귀퉁이 → 전체 보기 위치

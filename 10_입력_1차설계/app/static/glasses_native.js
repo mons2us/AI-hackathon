@@ -123,7 +123,7 @@ function innerCam(el,top){          // 머리 쪽(안쪽)에서 왼쪽 다리 �
 }
 function fitView(){
   const box=new THREE.Box3().setFromObject(V3.mount);V3.box=box;V3.mc=box.getCenter(new THREE.Vector3());
-  const all=box.clone().expandByObject(G.head),c=all.getCenter(new THREE.Vector3()),r=all.getSize(new THREE.Vector3()).length();
+  const all=box.clone(),c=all.getCenter(new THREE.Vector3()),r=all.getSize(new THREE.Vector3()).length();
   const k=1/Math.tan(12.5*Math.PI/180)*0.55;
   const tc=new THREE.Vector3(-70,40,4);
   V3.fit={full:{pos:c.clone().addScaledVector(new THREE.Vector3(-0.75,-1,0.5).normalize(),r*k*0.95),target:c},
@@ -166,7 +166,7 @@ function setXray(on){G.xray=on;$('#vPhone').classList.toggle('on',on);
 function hookButtons(){
   ['#vBike','#vPhone','#vCmp'].forEach(s=>{ORIG[s]={click:$(s).onclick,text:$(s).textContent};});
   $('#vBike').textContent='머리';$('#vPhone').textContent='내부';$('#vBike').hidden=$('#vPhone').hidden=false;
-  $('#vBike').classList.add('on');
+  $('#vBike').classList.remove('on');   // 큰 창은 글래스만 (머리는 오른쪽 아래 전체 보기에)
   $('#vBike').onclick=()=>{const on=!$('#vBike').classList.contains('on');$('#vBike').classList.toggle('on',on);G.head.visible=on;V3.navB=null;};
   $('#vPhone').onclick=()=>setXray(!G.xray);
   $('#vCmp').onclick=()=>{if(V3.drawing)$('#vDraw').onclick();cmpToggle(!(V3.cmp&&V3.cmp.on));};
@@ -180,8 +180,8 @@ async function enter(){
   G.on=true;layOffFrame();document.body.classList.add('gls');
   clearProductScene();V3.bike.visible=V3.handlebar.visible=false;V3.ground.visible=false;
   if(V3.cmp){cmpToggle(false);V3.cmp=null;}$('#vCmp').hidden=true;
-  G.prevBase=V3.baseMat;buildGroup();V3.baseMat=M_.frame;V3.smallDraw=drawSmall;V3.navHide=[G.head];
-  hookButtons();setXray(false);G.head.visible=true;G.hasT=false;G.rec=null;
+  G.prevBase=V3.baseMat;buildGroup();V3.baseMat=M_.frame;V3.smallDraw=drawSmall;V3.navShow=[G.head];
+  hookButtons();setXray(false);G.head.visible=false;G.hasT=false;G.rec=null;
   fitView();view('full');legends();
   $('#vMain .vt').hidden=false;$('#empty').style.display='none';
   $('#tplTag').className='tag blue';$('#tplTag').textContent='AI 글래스 · 특허 US 12,265,226';
@@ -192,7 +192,7 @@ function exitScene(){
   if(G.grp){V3.scene.remove(G.grp);}
   if(V3.mount){V3.scene.remove(V3.mount);V3.mount=null;}
   if(V3.ghost){V3.scene.remove(V3.ghost);V3.ghost=null;}
-  V3.smallDraw=null;V3.navHide=null;V3.baseMat=G.prevBase;unhookButtons();
+  V3.smallDraw=null;V3.navShow=null;V3.baseMat=G.prevBase;unhookButtons();
   ['#gAI'].forEach(s=>{const e=$(s);if(e)e.remove();});
   ['#vS0','#vS1','#vS2'].forEach(s=>{const el=$(s);el.querySelector('.lab').textContent='';el.querySelector('.leg').hidden=true;});
 }
