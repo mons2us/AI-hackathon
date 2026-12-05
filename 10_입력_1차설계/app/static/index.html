@@ -830,7 +830,7 @@ function metricHtml(m,i){
     v0=(typeof m.v0==='number'&&Math.abs(m.v0-m.value)>1e-9)?`<span class="v0"> · 처음 <s>${+m.v0.toPrecision(4)}</s></span>`:'';
   return `<button class="metric${m.ref?' ref':''}${S.sel&&S.sel.has(i)?' sel':''}" data-i="${i}" title="${noPres(m.source||'')}"><div class="row"><span><i class="ck">✓</i>${m.label}${m.src?`<span class="src">${m.src}</span>`:''}</span><b style="color:${m.ref?'var(--ink2)':m.ok?'var(--green)':'var(--red)'}">${v} ${m.unit}</b></div>
     <div class="bar"><i class="${m.ok?'':'bad'}" style="width:${Math.max(Math.min(ratio,1)*100,3)}%"></i></div>
-    <div class="sub"><span>목표 ${ge?'≥':'≤'} ${m.limit} ${m.unit}${v0}</span><span>${m.ref?'참고':m.ok?'충족':'미충족'}</span></div></button>`;
+    <div class="sub"><span>${m.sub||`목표 ${ge?'≥':'≤'} ${m.limit} ${m.unit}${v0}`}</span><span>${m.tag||(m.ref?'참고':m.ok?'충족':'미충족')}</span></div></button>`;
 }
 // 초기 설계 성능 항목 = 연한 블록. P01 은 눌러서 최적화 대상으로 고름(다시 누르면 해제) → 1개 이상이면 최적화 실행 버튼 켜짐.
 // 다른 제품(TV 스탠드 · AI 글래스 · 템플릿 거치대)은 초기 설계까지만 → 고르기 · 실행 버튼 없음

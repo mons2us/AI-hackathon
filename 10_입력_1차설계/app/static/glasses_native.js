@@ -203,12 +203,15 @@ G.exit=exitScene;G._ic=innerCam;
 function rowsFrom(r,src,base,params,massv){
   const lim=base||r,mm=G.massMax;
   const R=[
-    {key:'skin',label:'머리 쪽 면 최고 온도 (최소화)',value:+r.skin.toFixed(1),unit:'°C',op:'<=',limit:+lim.skin.toFixed(1),source:'특허 310 목적: 착용자 불편 방지 — 특허 구조 값보다 낮게'},
-    {key:'tmax',label:'기기 최고 온도 · 프로세서 (최소화)',value:+(r.tmax??r.cpu).toFixed(1),unit:'°C',op:'<=',limit:+(lim.tmax??lim.cpu).toFixed(1),source:'특허 310 목적: 부품 국부 과열 방지 — 특허 구조 값보다 낮게'},
+    {key:'skin',label:'머리 쪽 면 최고 온도 (최소화 목표)',value:+r.skin.toFixed(1),unit:'°C',op:'<=',limit:+lim.skin.toFixed(1),source:'특허 310 목적: 착용자 불편 방지 — 특허 구조 값보다 낮게'},
+    {key:'tmax',label:'기기 최고 온도 · 프로세서 (최소화 목표)',value:+(r.tmax??r.cpu).toFixed(1),unit:'°C',op:'<=',limit:+(lim.tmax??lim.cpu).toFixed(1),source:'특허 310 목적: 부품 국부 과열 방지 — 특허 구조 값보다 낮게'},
     {key:'outer',label:'바깥 면 최고 온도',value:r.outer!=null?+r.outer.toFixed(1):null,unit:'°C',op:'<=',limit:lim.outer!=null?+lim.outer.toFixed(1):null,source:'손에 닿는 바깥 면 — 참고'},
     {key:'batt',label:'배터리 60 온도',value:+r.batt.toFixed(1),unit:'°C',op:'<=',limit:params.t_batt,source:'설계 사양: 리튬 폴리머 사용 온도 (가정)'},
     {key:'mass',label:'무게 (특허 + 한도)',value:massv,unit:'g',op:'<=',limit:mm,source:`설계 사양: 특허 ${G.massPat} g + ${params.mass_add} g`}];
-  return R.filter(m=>m.value!=null&&m.limit!=null).map(m=>Object.assign(m,{name:m.key,ok:m.value<=m.limit+1e-9,ref:m.key==='outer',src}));
+  // 머리 쪽 면 · 기기 최고 = 최소화 목표 (합격선 없음): 특허 구조와 비교만 표시. 판정(충족 개수)은 배터리 · 무게만
+  return R.filter(m=>m.value!=null&&m.limit!=null).map(m=>{const obj=m.key==='skin'||m.key==='tmax',d=m.value-m.limit;
+    return Object.assign(m,{name:m.key,ok:m.value<=m.limit+1e-9,ref:obj||m.key==='outer',src},obj?{tag:Math.abs(d)<0.05?'기준':d<0?`${d.toFixed(1)} °C`:`+${d.toFixed(1)} °C`,
+      sub:`특허 구조 ${m.limit} °C 대비 · 낮을수록 좋음`,source:m.source+(m.key==='skin'?' · 참고: IEC 62368-1 몸에 닿는 기기(8 h 이상) 접촉 온도 한도 43~48 °C (재질별)':'')}:{});});
 }
 function putRows(rows,keepV0){
   if(keepV0&&S.rows){const v0={};S.rows.forEach(m=>v0[m.key]=m.v0);rows.forEach(m=>{if(v0[m.key]!=null)m.v0=v0[m.key];});S.rows=rows;drawMetrics();}
