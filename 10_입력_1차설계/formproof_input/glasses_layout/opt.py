@@ -149,6 +149,7 @@ def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4,
                 for s_ in (-2.0, 2.0):
                     L2 = dict(lay); L2[nme] = float(np.clip(y + s_, lo, hi))
                     if L2[nme] == y: continue
+                    if not PT.part_ok(PT.placed(L2, swap=M.swap), nme): continue     # 부품끼리 틈 ≥ 0.3 mm · 하우징 안 (제조 가능)
                     S2 = pb.solve(L2, rho, t, adj=False)
                     d[s_] = S2['skin_p'] + W_ALL*S2['tmax_p'] + wb*S2['batt_p'] + ws*S2['side_out']
                 if d:

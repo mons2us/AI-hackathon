@@ -312,6 +312,7 @@ G.optimize=async function(){
         if(e.stage==='cad'){G.stage=2;optStage(1.5);$('#optPhase').textContent='② 제조 CAD ·';setPhase('제조 CAD: 둥근 직사각형 치수 탐색','3D 열계산 (1 mm)');plog('② 제조 CAD — 벽면별 둥근 직사각형, 1 mm 로 넓게',true);}
         if(e.stage==='cad_fine'){$('#optPhase').textContent='② 제조 CAD · 정밀 ·';setPhase('제조 CAD: 정밀 계산 + 미분으로 치수 다듬기','정밀 계산 (0.5 mm · 약 50만 칸)');plog('② 제조 CAD — 0.5 mm 정밀 계산 + 미분(adjoint)으로 치수',true);}
         if(e.stage==='verify'){G.stage=3;optStage(2);$('#optPhase').textContent='③ 정밀 검증 ·';setPhase('정밀 검증','정밀 계산 (0.5 mm)');}
+        if(e.stage==='mfg'){plog(e.note,true);}
         return;}
       if(e.kind==='ai_data'){$('#optText').textContent=e.src;aiPanel().innerHTML=`<b>① 물리 AI 학습 데이터</b><small>${esc(e.src)}</small>`;return;}
       if(e.kind==='ai_model'){const t=e.test;G.aiTest=t;aiPanel().innerHTML=`<b>① 물리 AI 학습 (${e.models}개 · ${e.seconds} 초)</b><small>처음 보는 ${t.n_test}개로 검증: 머리 쪽 평균 오차 ${t.mae[0].toFixed(2)} °C · 기기 최고 ${t.mae[3].toFixed(2)} °C</small>`;return;}

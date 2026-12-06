@@ -54,6 +54,7 @@ def make(memo, assets, out):
     P, O, res = _pick(memo, assets)
     VP, FP = _mesh(P['frame']); VO, FO = _mesh(O['frame'])
     sh = O['shape']
+    from . import parts as PT_
     def R_(k): return sh.get(k + '_r', sh[k])                                 # 오른쪽 다리 (없으면 왼쪽과 같음)
     RED, BLU, GRY = '#d62828', '#1f5fbf', '#8a94a3'
     fig = plt.figure(figsize=(16.54, 11.69), dpi=110)                       # A3 가로
@@ -137,7 +138,7 @@ def make(memo, assets, out):
             ('앞 하우징 길이', '68 mm', f'{68*sh["len"]:.0f} / {68*R_("len"):.0f} mm'), ('하우징 높이', '20 mm', f'{20*sh["h"]:.1f} / {20*R_("h"):.1f} mm'),
             ('하우징 너비', '8.5 mm', f'{8.5*sh["w"]:.1f} / {8.5*R_("w"):.1f} mm'), ('앞쪽 머리 간격', '0 mm', f'{sh["gap"]:+.1f} / {R_("gap"):+.1f} mm'),
             ('뒤 배터리 칸 높이', '19 mm', f'{19*sh["pod"]:.1f} / {19*R_("pod"):.1f} mm'),
-            *([('오른쪽 기판 64 위치 (y)', '71 mm', f'{O["lay"]["board64"]:.0f} mm')] if O.get('lay') and 'board64' in O['lay'] else []),
+            *([('오른쪽 기판 64 위치 (y)', f'{sum(PT_.PARTS["board64"]["y"])/2:.0f} mm', f'{O["lay"]["board64"]:.0f} mm')] if O.get('lay') and 'board64' in O['lay'] else []),
             ('기판 62 · 배터리 60', '기판 머리 쪽 · 배터리 바깥', '배터리 머리 쪽 · 기판 바깥' if O['swap'] else '그대로'),
             ('시트 두께 (0.4 g)', f'{pr.get("t_um", 0):.0f} µm', f'{orr.get("t_um", 0):.0f} µm'),
             *([('구리 시트 CAD', '직사각형 2장', f'둥근 직사각형 {len(O["cad"]["faces"])}장 · R {O["cad"]["r_c"]:g} mm')] if O.get('cad') else []),
@@ -145,6 +146,7 @@ def make(memo, assets, out):
             *([('바깥 옆면 최고', f'{pr["side_out"]:.1f} °C', f'{orr["side_out"]:.1f} °C')] if 'side_out' in pr and 'side_out' in orr else [('바깥 면 최고', f'{pr["outer"]:.1f} °C', f'{orr["outer"]:.1f} °C')]),
             ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
             ('무게', f'{P["mass"]} g', f'{O["mass"]} g'),
+            *([('부품 사이 최소 틈 (≥ 0.3)', f'{mf["patent"]["gap"]:.2f} mm', f'{mf["opt"]["gap"]:.2f} mm · 간섭 없음' if mf['opt']['ok'] else f'{mf["opt"]["gap"]:.2f} mm · 간섭')] if (mf := res.get('mfg')) else []),
             *([('코받침 하중 (좌 · 우 귀)', f'{bl["patent"]["nose"]} g ({bl["patent"]["ear_l"]} · {bl["patent"]["ear_r"]})', f'{bl["opt"]["nose"]} g ({bl["opt"]["ear_l"]} · {bl["opt"]["ear_r"]})')] if (bl := res.get('balance')) else [])]
     tb = ax.table(cellText=[r for r in rows], bbox=[0, 0, 1, 1], cellLoc='left', colWidths=[0.28, 0.36, 0.36])   # 행 수와 상관없이 칸 안에 (아래 펼친 그림과 겹치지 않게)
     tb.auto_set_font_size(False); tb.set_fontsize(7.6)

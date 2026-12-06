@@ -24,9 +24,9 @@ def evaluate(x, h=1.0):
     """x: dict(FEAT) — 위치 두 개는 0..1 (현재 형상에서 갈 수 있는 범위의 비율). 실제 계산."""
     sh = {k: x[k] for k in SHP if k in x}
     GM.set_shape(sh)
+    lay = place(x)
+    if lay is None: return dict(error='부품 간섭 — 제조 불가 형상 (틈 0.3 mm · 하우징 안에 둘 자리 없음)', infeasible=True)
     M = MD.Model(h, swap=bool(round(x['swap'])))
-    R = OP.move_ranges()
-    lay = {n: R[n][0] + x[n]*(R[n][1] - R[n][0]) for n in POS if n in x}
     k, q, own = M.materials(lay)
     r = sheet_std(M); t = OP.CU_G/(r.sum()*M.h**2*MD.CU_DENS)
     K = M.assemble(k, M.sheet_g(r, t, OP.P_SIMP), own)
@@ -36,6 +36,21 @@ def evaluate(x, h=1.0):
     oc = M.outer_cells; so = oc[(M.dp[M.occ][oc] > 1.5) & (np.abs(M.Xo[oc]) > 50)]   # 바깥 옆면 (손에 닿는 다리 겉면)
     return dict(skin=float(T[M.contact_cells].max()), batt=float(T[own == 'cell60'].max()), cpu=float(T[own == 'cpu'].max()),
                 tmax=float(T.max()), outer=float(T[M.outer_cells].max()), side=float(T[so].max()), mass=M.mass(OP.CU_G), lay=lay, pen=pen)
+
+def place(x):
+    """현재 형상(set_shape 된 상태)에서 위치 비율 0..1 → 제조 가능한 y 중심 (부품끼리 틈 ≥ 0.3 mm, 하우징 안).
+    비율은 '갈 수 있는 자리들' 위에서 매김 → 어떤 x 든 간섭 없는 배치. 둘 자리가 없으면 None."""
+    R = OP.move_ranges(); sw = bool(round(x.get('swap', 0)))
+    lay = {n: float(np.mean(PT.PARTS[n]['y'])) for n in POS}
+    for n in POS:
+        C = PT.feasible_centers(lay, n, *R[n], swap=sw)
+        if not len(C): return None
+        lay[n] = float(C[int(round(float(x.get(n, 0.5))*(len(C) - 1)))])
+    return lay
+
+def feasible(x):
+    sh = {k: x[k] for k in SHP if k in x}; GM.set_shape(sh)
+    return place(x) is not None
 
 def lhs(n, rng):
     """라틴 하이퍼큐브 표본: 형상 5 값 + 위치 2 값 (0..1) + 자리 바꿈 (0/1)."""
@@ -157,6 +172,12 @@ def pred_grad(sur, x):
 
 CONT = FEAT[:NS + NP]                                   # 미분으로 바꾸는 값 (자리 바꿈은 갈래로)
 
+def set_sym(on):
+    """on: 좌우 다리 같은 형상 (형상 5 값) — 비대칭 이득 비교용. off: 좌우 따로 (형상 10 값)."""
+    global SHP, FEAT, NS, CONT
+    SHP = ['len', 'h', 'w', 'gap', 'pod'] + ([] if on else ['len_r', 'h_r', 'w_r', 'gap_r', 'pod_r'])
+    FEAT = SHP + POS + ['swap']; NS = len(SHP); CONT = FEAT[:NS + NP]
+
 def descend(sur, x0, mass_max, t_batt, steps=60, lr=0.04, kappa=1.0, check_every=12, on_step=None, real=None, data=None, retrain=None):
     """물리 AI 기울기로 형상 5 값 + 위치 2 값을 한 걸음씩 (Adam, 범위 안). check_every 걸음마다 실제 3D 열계산으로 확인 → 학습 데이터에 더해 다시 학습.
     목적 = 머리 쪽 면 예측 + kappa·불확실성 + 무게 · 배터리 넘으면 벌점."""
@@ -239,12 +260,16 @@ def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=
         hv0 = hv(F, ref)
         cand = idx[np.argsort(L[idx, 0] + L[idx, 1])[:20000]]           # 계산 줄이려 먼저 2만 개로
         picks = []; Ff = F.copy()
-        for _ in range(q):
+        while len(picks) < q and len(cand):
             g = hvi(L[cand], Ff, ref)
             j = int(np.argmax(g))
             if g[j] <= 1e-9:
                 j = int(np.argmin(L[cand, 0] + L[cand, 1]))         # 더 넓힐 게 없으면 합이 가장 낮은 것 (탐색 지속)
-            i = cand[j]; picks.append(i)
+            i = cand[j]
+            xi = dict(zip(FEAT, X[i].tolist())); xi['swap'] = float(round(xi['swap']))
+            if not feasible(xi):                                   # 부품 간섭 형상은 고르지 않음 (제조 가능한 것만 실제 계산)
+                cand = np.delete(cand, j); continue
+            picks.append(i)
             Ff = np.vstack([Ff, L[i]]); Ff = Ff[front(Ff)]
             cand = np.delete(cand, j)
         t_ai = time.time() - t0

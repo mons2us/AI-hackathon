@@ -5,7 +5,8 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
-VERSION = 'glasses-layout-v5'
+SYM = True    # 좌우 다리 같은 형상 — v6 비교: 대칭 37.25 °C · 비대칭 37.42 °C (비대칭은 탐색 공간만 넓고 더 나은 답을 못 찾음, 프로젝터 +1.9 °C)
+VERSION = 'glasses-layout-v6' + ('-sym' if SYM else '')
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -136,6 +137,7 @@ def scene_assets(M):
 def run(on_event, iters=72, fine=True, params=None, initial=False):
     """on_event(dict) 로 단계 · 프레임을 보낸다. 끝나면 요약 dict 를 돌려준다.
     params: 설계 사양에서 고친 값 (프로세서 · 프로젝터 발열, 구리 질량, 배터리 한도). initial=True 면 특허 구조 판정까지만 (초기 설계 단계)."""
+    from . import ai as _AI; _AI.set_sym(SYM)
     from . import patent as PA
     p = PA.params(params)
     old = (PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL, OP.T_SIDE)
@@ -265,6 +267,12 @@ def _run(on_event, iters, fine, params, initial):
     from . import cad as CD
     _TCsave = _TC[0]
     CD.stage(EV, out, emit=on_event)
+    # 제조 가능성 최종 확인 (부품끼리 틈 ≥ 0.3 mm · 하우징 안) — 특허 배치와 최종 설계 둘 다
+    GM.set_shape(); mp = PT.check(PT.placed({}))
+    GM.set_shape(shape); mo = PT.check(PT.placed(opt_lay, swap=swap))
+    out['mfg'] = dict(clr=PT.CLR, patent={k_: (float(v_) if isinstance(v_, (float, np.floating)) else v_) for k_, v_ in mp.items()},
+                      opt={k_: (float(v_) if isinstance(v_, (float, np.floating)) else v_) for k_, v_ in mo.items()})
+    on_event(dict(kind='stage', stage='mfg', note=f"제조 가능성: 부품 사이 최소 틈 {mo['gap']:.2f} mm (기준 ≥ {PT.CLR} mm) · 하우징 여유 {mo['wall']:+.2f} mm → {'통과' if mo['ok'] else '불통과'}"))
     _TC[0] = _TCsave
     GM.set_shape(shape)
     sd = np.sign(Mf2.Xo[Mf2.wcell]); dpw = Mf2.dp[Mf2.occ][Mf2.wcell]; on = rho_f > 0.5
