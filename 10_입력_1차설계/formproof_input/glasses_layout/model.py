@@ -55,8 +55,9 @@ class Model:
             dts = np.minimum(GM.temple_sdf(P, 1), GM.temple_sdf(P, -1))
             dcv = np.minimum(GM.temple_sdf(P, 1, inset=GM.WALL), GM.temple_sdf(P, -1, inset=GM.WALL))
             temple[ii] = dts < 0; cav[ii] = (dcv < 0) & (Y > 9.0); solid[ii] |= dts < 0
-            xc, hw, zb = GM.path(Y)
-            self.dp[ii] = (np.abs(X) - xc)/np.sqrt(1 + GM.slope(Y)**2)
+            sd = np.sign(X)                                   # 왼쪽 · 오른쪽 다리 형상이 다를 수 있음
+            xc, hw, zb = GM.path(Y, sd)
+            self.dp[ii] = (np.abs(X) - xc)/np.sqrt(1 + GM.slope(Y, sd)**2)
         lens = C['lens'] & ~temple
         self.occ = solid
         o = np.nonzero(solid)

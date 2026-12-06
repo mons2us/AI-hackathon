@@ -25,40 +25,68 @@ def _hx(y):
     if k not in _HX:
         _HX[k] = max(_head_x(y, 10.0), _head_x(y, 0.0) if y > 128 else 0) + 0.4   # 머리 곡면에서 0.4 mm
     return _HX[k]
-def set_shape(sh=None):
-    """sh: len · h · w (배율), gap (mm, 앞쪽 끝을 머리에서 더 띄움), pod (배율)."""
-    global _Y, _HW, _ZB, _XC, SHAPE, Y_E
-    p = dict(SHAPE0); p.update(sh or {}); SHAPE = p
-    ye = 4.0 + 68.0*p['len']; Y_E = ye
+SIDE_KEYS = ('len', 'h', 'w', 'gap', 'pod')           # 왼쪽 다리 (프로세서 · 배터리 60). 오른쪽 다리 = 같은 이름 + '_r'
+def _tables(p, g_hx=True):
+    ye = 4.0 + 68.0*p['len']
     hw = 4.25*p['w']; zb = TOP - 20.0*p['h']; zp = TOP - 19.0*p['pod']
-    _Y = np.array([4.0, ye, ye + 8, ye + 14, max(100.0, ye + 15), 118.0, 124.0, 132.0, 150.0, 165.0, 178.0])
-    _HW = np.array([hw, hw, min(3.6, hw), 3.1, 3.0, 3.0, 2.9, 2.85, 2.8, 2.8, 2.8])
-    _ZB = np.array([zb, zb, min(0.0, zb + 6), 7.5, 7.5, 7.5, 2.0, zp, zp, zp, zp + 1])
-    xin = np.empty_like(_Y)
-    for i, y in enumerate(_Y):
+    Yt = np.array([4.0, ye, ye + 8, ye + 14, max(100.0, ye + 15), 118.0, 124.0, 132.0, 150.0, 165.0, 178.0])
+    HW = np.array([hw, hw, min(3.6, hw), 3.1, 3.0, 3.0, 2.9, 2.85, 2.8, 2.8, 2.8])
+    ZB = np.array([zb, zb, min(0.0, zb + 6), 7.5, 7.5, 7.5, 2.0, zp, zp, zp, zp + 1])
+    xin = np.empty_like(Yt)
+    for i, y in enumerate(Yt):
         if y <= max(84.0, ye):
             g = p['gap']
             xin[i] = 64.0 + g + (69.7 - 64.0 - g)*(y - 4)/80.0       # 앞 하우징 안쪽 면: 직선 (도면 평면도), 힌지 쪽 끝은 머리에 닿게 고정
         else:
             xin[i] = _hx(y)
-    _XC = xin + _HW
-    return p
+    return Yt, HW, ZB, xin + HW, ye
+
+def set_shape(sh=None):
+    """sh: len · h · w (배율), gap (mm, 앞쪽 끝을 머리에서 더 띄움), pod (배율) — 왼쪽 다리.
+    오른쪽 다리는 len_r · h_r · w_r · gap_r · pod_r (없으면 왼쪽과 같음 = 대칭)."""
+    global _Y, _HW, _ZB, _XC, SHAPE, Y_E, Y_E_R, _TAB
+    p = dict(SHAPE0); p.update({k: v for k, v in (sh or {}).items() if k in SHAPE0})
+    pr = {k: (sh or {}).get(k + '_r', p[k]) for k in SIDE_KEYS}
+    SHAPE = dict(p, **{k + '_r': pr[k] for k in SIDE_KEYS})
+    L = _tables(p); Rt = _tables(pr)
+    _TAB = {-1: L[:4], 1: Rt[:4]}
+    _Y, _HW, _ZB, _XC = L[:4]; Y_E = L[4]; Y_E_R = Rt[4]
+    return SHAPE
 set_shape()
 _BASE = (_Y.copy(), _HW.copy(), _ZB.copy())
-def zmap(y):
+def y_end(side=-1):
+    return Y_E if side < 0 else Y_E_R
+def zmap(y, side=-1):
     """부품 높이 배치를 형상에 맞춰 늘이고 줄임: (기준 중심, 기준 반높이, 지금 중심, 지금 반높이)."""
-    zb0 = np.interp(y, _BASE[0], _BASE[2]); zb = np.interp(y, _Y, _ZB)
+    Yt, _, ZB, _ = _TAB[1 if side > 0 else -1]
+    zb0 = np.interp(y, _BASE[0], _BASE[2]); zb = np.interp(y, Yt, ZB)
     return (TOP + zb0)/2, (TOP - zb0)/2, (TOP + zb)/2, (TOP - zb)/2
 Y0, Y1 = 4.0, 178.0
-def path(y):
-    xc = np.interp(y, _Y, _XC); hw = np.interp(y, _Y, _HW); zb = np.interp(y, _Y, _ZB)
+def path(y, side=-1):
+    Yt, HW, ZB, XC = _TAB[1 if np.all(np.asarray(side) > 0) else -1] if np.isscalar(side) or np.ndim(side) == 0 else (None,)*4
+    if Yt is None:                                   # 칸마다 옆이 다를 때 (배열)
+        side = np.asarray(side); out = [np.empty(np.shape(y)) for _ in range(3)]
+        for sd in (-1, 1):
+            m = (side > 0) if sd > 0 else (side <= 0)
+            if np.any(m):
+                r = path(np.asarray(y)[m], sd)
+                for o, v in zip(out, r): o[m] = v
+        return tuple(out)
+    xc = np.interp(y, Yt, XC); hw = np.interp(y, Yt, HW); zb = np.interp(y, Yt, ZB)
     return xc, hw, zb
-def slope(y):
-    return (np.interp(y + 0.5, _Y, _XC) - np.interp(y - 0.5, _Y, _XC))
+def slope(y, side=-1):
+    if not (np.isscalar(side) or np.ndim(side) == 0):
+        side = np.asarray(side); out = np.empty(np.shape(y))
+        for sd in (-1, 1):
+            m = (side > 0) if sd > 0 else (side <= 0)
+            if np.any(m): out[m] = slope(np.asarray(y)[m], sd)
+        return out
+    Yt, _, _, XC = _TAB[1 if side > 0 else -1]
+    return (np.interp(y + 0.5, Yt, XC) - np.interp(y - 0.5, Yt, XC))
 def temple_sdf(P, side, inset=0.0, r=2.2):
     x = P[..., 0]*side; y = P[..., 1]; z = P[..., 2]
-    xc, hw, zb = path(y)
-    c = 1/np.sqrt(1 + slope(y)**2)
+    xc, hw, zb = path(y, side)
+    c = 1/np.sqrt(1 + slope(y, side)**2)
     dp = (x - xc)*c                                   # 경로에 수직인 거리 (+ 바깥)
     zc = (TOP + zb)/2; hz = (TOP - zb)/2
     rr = max(r - inset, 0.3)

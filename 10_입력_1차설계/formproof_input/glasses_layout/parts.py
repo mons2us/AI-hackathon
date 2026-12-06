@@ -22,7 +22,7 @@ MOVABLE = ('board', 'cell60', 'board64')          # 최적화가 앞뒤로 옮�
 HOUSING = {-1: (10.0, 80.0), 1: (10.0, 80.0)}     # 앞 하우징 안쪽 y 범위 (가정: 벽·끝 블록 제외)
 
 def lat_range(p, y):
-    _, hw, _ = GM.path(y)
+    _, hw, _ = GM.path(y, p.get('side', -1))
     w = hw - GM.WALL
     if p['lat'] == 'in':
         a = -w + p.get('off', 0.0); return a, a + p['th']
@@ -48,8 +48,8 @@ def placed(lay, swap=False):
     return out
 
 def to_xyz(side, dp, y, z):
-    xc, _, _ = GM.path(y)
-    c = 1/np.sqrt(1 + GM.slope(y)**2)
+    xc, _, _ = GM.path(y, side)
+    c = 1/np.sqrt(1 + GM.slope(y, side)**2)
     return np.stack([side*(xc + dp/c), y, z], -1)
 
 def part_mesh(p, ny=None):

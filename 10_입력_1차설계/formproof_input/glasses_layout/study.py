@@ -5,7 +5,7 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
-VERSION = 'glasses-layout-v4b'
+VERSION = 'glasses-layout-v5'
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -46,7 +46,7 @@ def static_parts():
     cam.apply_translation((c['c'][0], c['c'][1] - 2.2, c['c'][2]))
     out.append(dict(name='camera', ko=c['ko'], color='#0d0f12', **_mesh_dict(cam)))
     for s in (1, -1):                                          # 힌지 40 · 42
-        yh = max(84.0, GM.Y_E + 12); xc, hw, zb = GM.path(yh)
+        yh = max(84.0, GM.y_end(s) + 12); xc, hw, zb = GM.path(yh, s)
         h = trimesh.creation.cylinder(radius=1.5, height=7.0, sections=20); h.apply_translation((s*(xc + hw + 0.3), yh, 10.8))
         out.append(dict(name=f'hinge{"40" if s > 0 else "42"}', ko='힌지 (40)' if s > 0 else '힌지 (42)', color='#9aa3ad', **_mesh_dict(h)))
         if s < 0:                                              # 영상은 오른쪽 눈만 (본문: 프로젝션 장치 70 은 오른쪽 다리에 하나)
@@ -60,7 +60,7 @@ def static_parts():
         m = sm(wg, (s*40 - 22, -1, -6), (s*40 + 22, 10, 13), 0.35, smooth=2)
         out.append(dict(name='wg80', ko='도파로 영상 영역 (오른쪽 눈)', color='#3c5c86', **_mesh_dict(m)))
     tp = dict(side=1, y=(26, 70), lat='out', th=0.25, z=(1, 10), color='#5a6472')   # 터치 패드 72 (바깥 면)
-    def tp_lat(p, y): _, hw, _ = GM.path(y); return hw, hw + 0.25
+    def tp_lat(p, y): _, hw, _ = GM.path(y, 1); return hw, hw + 0.25
     old = PT.lat_range; PT.lat_range = lambda p, y: tp_lat(p, y) if p is tp else old(p, y)
     try:
         out.append(dict(name='touch72', ko='터치 패드 (72)', color=tp['color'], **_mesh_dict(PT.part_mesh(tp))))
@@ -70,7 +70,7 @@ def static_parts():
 
 def moving_parts(lay, swap=False):
     P = PT.placed(lay, swap=swap)
-    return [dict(name=n, ko=P[n]['ko'], color=P[n]['color'], **_mesh_dict(PT.part_mesh(P[n]))) for n in ('board', 'cpu', 'cell60')]
+    return [dict(name=n, ko=P[n]['ko'], color=P[n]['color'], **_mesh_dict(PT.part_mesh(P[n]))) for n in ('board', 'cpu', 'cell60', 'board64')]
 
 def build_assets(M):
     os.makedirs(os.path.dirname(ASSET), exist_ok=True)
@@ -201,7 +201,7 @@ def _run(on_event, iters, fine, params, initial):
             data = json.load(f)
         src = f'저장된 학습 데이터 {len(data)} 개 (같은 사양 값으로 미리 계산한 3D 열계산)'
     else:
-        n_new = 400
+        n_new = 800
         def on_s(i, x, y):
             if i % 20 == 19: on_event(dict(kind='stage', stage='ai', note=f'학습 데이터 계산 {i + 1} / {n_new} (3D 열계산)'))
         data = AI.dataset(n_new, on_sample=on_s)
@@ -238,7 +238,7 @@ def _run(on_event, iters, fine, params, initial):
     # ⑤-2 출발점마다 미분 최적화 (1 mm) → 가장 좋은 것
     runs = []
     for si, i in enumerate(starts):
-        d = Fd[i]; shape = {k_: d['x'][k_] for k_ in GM.SHAPE0}; swap = bool(d['x']['swap'])
+        d = Fd[i]; shape = {k_: d['x'][k_] for k_ in AI.SHP}; swap = bool(d['x']['swap'])
         GM.set_shape(shape); Mk = MD.Model(1.0, swap=swap)
         on_event(dict(kind='stage', stage='opt', note=f'출발점 {si + 1} / {len(starts)}: adjoint 미분으로 시트 모양 · 부품 위치'))
         on_event(dict(kind='scene', **scene_assets(Mk), shape={k_: round(v_, 3) for k_, v_ in shape.items()}, swap=swap, start=si + 1))

@@ -9,13 +9,14 @@ W_ALL = 0.5                   # 목표 = 머리 쪽 면 최고 + W_ALL × 기기
 T_BATT = 45.0
 T_SIDE = None                   # 바깥 옆면(손에 닿는 다리 겉면) 최고 온도 한도 °C
 CU_G = 0.40                   # 시트 구리 질량 (가정) — 특허 구조와 최적 구조 모두 같게
-MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심) — 특허 형상 기준
+MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0), board64=(20.0, 71.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심) — 특허 형상 기준
 
 def move_ranges():
     """현재 형상에서 기판(길이 48) · 배터리 60(길이 40) 중심이 갈 수 있는 범위: 앞 = y 10, 뒤 = 하우징 끝 + 8."""
     from . import geom as GM
     end = GM.Y_E                                     # 부품은 하우징 전체 높이 구간 안에 (특허: 기판 24–72, 배터리 20–60)
-    return dict(board=(34.0, max(34.0, end - 24.0)), cell60=(30.0, max(30.0, end - 20.0)))
+    er = GM.Y_E_R                                    # 오른쪽: 기판 64 (길이 16) — 특허 63–79 (하우징 끝 쪽)
+    return dict(board=(34.0, max(34.0, end - 24.0)), cell60=(30.0, max(30.0, end - 20.0)), board64=(20.0, max(20.0, er - 1.0)))
 
 def pnorm(T, p):
     m = T.max(); w = np.exp(p*np.log(np.maximum(T, 1e-9)/m))

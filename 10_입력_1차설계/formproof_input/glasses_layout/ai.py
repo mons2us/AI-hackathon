@@ -4,10 +4,15 @@
 import os, json, time, numpy as np
 from . import geom as GM, model as MD, opt as OP, parts as PT
 
-FEAT = ['len', 'h', 'w', 'gap', 'pod', 'board', 'cell60', 'swap']
+SHP = ['len', 'h', 'w', 'gap', 'pod', 'len_r', 'h_r', 'w_r', 'gap_r', 'pod_r']   # 왼쪽 다리 5 + 오른쪽 다리 5 (따로)
+POS = ['board', 'cell60', 'board64']                                             # 기판 62 · 배터리 60 (왼쪽), 기판 64 (오른쪽)
+FEAT = SHP + POS + ['swap']
+NS, NP = len(SHP), len(POS)
+def _rng(k): return GM.SHAPE_RANGE[k.replace('_r', '')]
 OUT = ['skin', 'batt', 'mass', 'tmax', 'side']          # + 바깥 옆면 최고                 # 머리 쪽 면 최고 · 배터리 60 · 무게 · 기기 전체 최고
 FEAT_KO = dict(len='앞 하우징 길이', h='하우징 높이', w='하우징 너비', gap='앞쪽 머리 간격', pod='뒤 배터리 칸 높이',
-               board='기판 62 위치', cell60='배터리 60 위치', swap='기판 ↔ 배터리 자리')
+               board='기판 62 위치', cell60='배터리 60 위치', board64='기판 64 위치 (오른쪽)', swap='기판 ↔ 배터리 자리',
+               len_r='오른쪽 앞 하우징 길이', h_r='오른쪽 하우징 높이', w_r='오른쪽 하우징 너비', gap_r='오른쪽 앞쪽 머리 간격', pod_r='오른쪽 뒤 배터리 칸 높이')
 
 def sheet_std(M):
     """특허 방식 시트: 왼쪽 앞 하우징 머리 쪽 + 바깥 벽, y 12 ~ 하우징 끝."""
@@ -17,11 +22,11 @@ def sheet_std(M):
 
 def evaluate(x, h=1.0):
     """x: dict(FEAT) — 위치 두 개는 0..1 (현재 형상에서 갈 수 있는 범위의 비율). 실제 계산."""
-    sh = {k: x[k] for k in ('len', 'h', 'w', 'gap', 'pod')}
+    sh = {k: x[k] for k in SHP if k in x}
     GM.set_shape(sh)
     M = MD.Model(h, swap=bool(round(x['swap'])))
     R = OP.move_ranges()
-    lay = {n: R[n][0] + x[n]*(R[n][1] - R[n][0]) for n in ('board', 'cell60')}
+    lay = {n: R[n][0] + x[n]*(R[n][1] - R[n][0]) for n in POS if n in x}
     k, q, own = M.materials(lay)
     r = sheet_std(M); t = OP.CU_G/(r.sum()*M.h**2*MD.CU_DENS)
     K = M.assemble(k, M.sheet_g(r, t, OP.P_SIMP), own)
@@ -37,8 +42,8 @@ def lhs(n, rng):
     U = np.stack([(rng.permutation(n) + rng.random(n))/n for _ in FEAT], 1)
     X = []
     for u in U:
-        d = {k: GM.SHAPE_RANGE[k][0] + u[i]*(GM.SHAPE_RANGE[k][1] - GM.SHAPE_RANGE[k][0]) for i, k in enumerate(FEAT[:5])}
-        d.update(board=float(u[5]), cell60=float(u[6]), swap=float(u[7] > 0.5))
+        d = {k: _rng(k)[0] + u[i]*(_rng(k)[1] - _rng(k)[0]) for i, k in enumerate(SHP)}
+        d.update({k: float(u[NS + i]) for i, k in enumerate(POS)}); d['swap'] = float(u[NS + NP] > 0.5)
         X.append(d)
     return X
 
@@ -53,7 +58,7 @@ def dataset(n, on_sample=None, seed=0, procs=None):
     rng = np.random.default_rng(seed)
     X = lhs(n, rng)
     # 특허 형상 · 특허 배치도 넣어 둠 (기준점)
-    X[0] = dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0, board=1.0, cell60=(40 - 30)/(52 - 30), swap=0.0)   # 특허 (기판 48 = 범위 끝)
+    X[0] = dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0, len_r=1.0, h_r=1.0, w_r=1.0, gap_r=0.0, pod_r=1.0, board=1.0, cell60=(40 - 30)/(52 - 30), board64=1.0, swap=0.0)   # 특허 (기판 48 = 범위 끝)
     out = []
     if procs > 1:
         from multiprocessing import get_context
@@ -102,9 +107,9 @@ def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5, t_side=None)
     """물리 AI 로 많은 후보를 순식간에 평가 → 제약(무게 ≤ 특허, 배터리 ≤ 한도) 안에서 머리 쪽 면이 낮은 순 (불확실성만큼 보수적으로)."""
     rng = np.random.default_rng(seed)
     X = np.empty((n, len(FEAT)))
-    for i, kk in enumerate(FEAT[:5]):
-        X[:, i] = rng.uniform(*GM.SHAPE_RANGE[kk], n)
-    X[:, 5:7] = rng.random((n, 2)); X[:, 7] = (rng.random(n) > 0.5)
+    for i, kk in enumerate(SHP):
+        X[:, i] = rng.uniform(*_rng(kk), n)
+    X[:, NS:NS + NP] = rng.random((n, NP)); X[:, NS + NP] = (rng.random(n) > 0.5)
     t = time.time(); P, U = sur.predict(X); dt = time.time() - t
     score = P[:, 0] + U[:, 0] + w_all*(P[:, 3] + U[:, 3])     # 목표 = 머리 쪽 면 + w_all × 기기 전체 최고 (불확실성만큼 보수적으로)
     ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
@@ -114,7 +119,7 @@ def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5, t_side=None)
     for i in order:
         if not ok[i] or len(picks) >= k: break
         x = dict(zip(FEAT, X[i].tolist())); x['swap'] = float(round(x['swap']))
-        if any(np.allclose([x[f] for f in FEAT[:5]], [p['x'][f] for f in FEAT[:5]], atol=0.03*1) and p['x']['swap'] == x['swap'] for p in picks):
+        if any(np.allclose([x[f] for f in SHP], [p['x'][f] for f in SHP], atol=0.03*1) and p['x']['swap'] == x['swap'] for p in picks):
             continue
         picks.append(dict(x=x, pred=dict(skin=float(P[i, 0]), batt=float(P[i, 1]), mass=float(P[i, 2]), tmax=float(P[i, 3])), unc=dict(skin=float(U[i, 0]))))
     return dict(n=n, seconds=round(dt, 2), n_ok=int(ok.sum()), picks=picks)
@@ -150,12 +155,12 @@ def pred_grad(sur, x):
     gs = ((Ys - m)[:, :, None]*(Gs - gm)).mean(0)/s[:, None]
     return m, s, gm, gs
 
-CONT = FEAT[:7]                                   # 미분으로 바꾸는 값 (자리 바꿈은 갈래로)
+CONT = FEAT[:NS + NP]                                   # 미분으로 바꾸는 값 (자리 바꿈은 갈래로)
 
 def descend(sur, x0, mass_max, t_batt, steps=60, lr=0.04, kappa=1.0, check_every=12, on_step=None, real=None, data=None, retrain=None):
     """물리 AI 기울기로 형상 5 값 + 위치 2 값을 한 걸음씩 (Adam, 범위 안). check_every 걸음마다 실제 3D 열계산으로 확인 → 학습 데이터에 더해 다시 학습.
     목적 = 머리 쪽 면 예측 + kappa·불확실성 + 무게 · 배터리 넘으면 벌점."""
-    lo = np.array([GM.SHAPE_RANGE[k][0] for k in FEAT[:5]] + [0.0, 0.0]); hi = np.array([GM.SHAPE_RANGE[k][1] for k in FEAT[:5]] + [1.0, 1.0])
+    lo = np.array([_rng(k)[0] for k in SHP] + [0.0]*NP); hi = np.array([_rng(k)[1] for k in SHP] + [1.0]*NP)
     u = (np.array([x0[k] for k in CONT]) - lo)/(hi - lo)
     sw = float(x0['swap'])
     m1 = np.zeros(7); v1 = np.zeros(7); hist = []
@@ -221,9 +226,9 @@ def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=
         t0 = time.time()
         sur = Surrogate(data, seed=r)
         X = np.empty((n, len(FEAT)))
-        for i, kk in enumerate(FEAT[:5]):
-            X[:, i] = rng.uniform(*GM.SHAPE_RANGE[kk], n)
-        X[:, 5:7] = rng.random((n, 2)); X[:, 7] = (rng.random(n) > 0.5)
+        for i, kk in enumerate(SHP):
+            X[:, i] = rng.uniform(*_rng(kk), n)
+        X[:, NS:NS + NP] = rng.random((n, NP)); X[:, NS + NP] = (rng.random(n) > 0.5)
         P, U = sur.predict(X)
         ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
         if t_side is not None: ok &= P[:, 4] - U[:, 4] <= t_side          # 바깥 옆면: 낙관 예측으로 (확인은 실제 계산)

@@ -10,6 +10,7 @@ import numpy as np, time, json, base64, os
 
 R_C = 2.0          # 모서리 반경 mm (가정: 금형 · 레이저 절단 기본값)
 MIN_L = 6.0        # 이보다 짧은 직사각형은 없앰 (붙이기 어려움, 가정)
+EXTEND = False     # 옆벽 시트를 앞 하우징 너머 다리 전체로 (시험용)
 SIDE_LIM = None    # 바깥 옆면(손에 닿는 다리 겉면) 최고 온도 한도 °C (None = 없음)
 W_SIDE = 2.0
 FACES = [(s, f) for s in (-1, 1) for f in ('in', 'out', 'top', 'bot')]
@@ -20,12 +21,13 @@ def face_of(M):
     from . import geom as GM
     X, Y, Z = M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]
     dpw = M.dp[M.occ][M.wcell]
-    _, _, zb = GM.path(Y); zc = (GM.TOP + zb)/2
+    _, _, zb = GM.path(Y, np.sign(X)); zc = (GM.TOP + zb)/2
     kind = np.where(dpw < -1.5, 0, np.where(dpw > 1.5, 1, np.where(Z > zc, 2, 3)))
     fid = np.where(np.sign(X) < 0, 0, 4) + kind
     # 시트는 앞 하우징의 평평한 벽(높이 일정 · 경사 시작 전)에만: 경사진 목 부분 · 휜 다리로 넘어가면 평판에서 자른 직사각형이
     # 비틀린 띠가 되어 붙일 수 없고, DXF 와 실제 모양이 달라짐
-    fid = np.where(Y <= GM.Y_E - 0.6, fid, -1)
+    ye = np.where(X < 0, GM.Y_E, GM.Y_E_R)
+    fid = np.where((Y <= ye - 0.6) | (EXTEND & (kind <= 1)), fid, -1)   # EXTEND: 옆벽(수직 벽 → 펼침 가능)은 다리 끝까지
     return fid, Y, Z
 
 def raster(p, fid, Y, Z):

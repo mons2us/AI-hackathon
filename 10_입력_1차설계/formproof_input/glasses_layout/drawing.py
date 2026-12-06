@@ -18,7 +18,7 @@ def _pick(memo, assets):
     P = dict(frame=assets['frame'], wall=assets['wall'], parts=assets['parts'], moving=pat.get('parts') or none['parts'], rho=pat['rho'],
              shape=dict(len=1.0, h=1.0, w=1.0, gap=0.0, pod=1.0), swap=False, rec=res['fine']['patent'], mass=res['patent']['mass'])
     O = dict(frame=sc['frame'], wall=sc['wall'], parts=sc['parts'], moving=fin.get('parts'), rho=fin['rho'],
-             shape=res['opt']['shape'], swap=res['opt']['swap'], rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('cad', {}).items() if k not in ('faces', 'starts', 'pick', 'free', 'free1', 'coarse', 'fine', 'seconds', 'evals', 'r_c', 'min_len')}), mass=res['opt']['mass'], cad=res.get('cad'))
+             shape=res['opt']['shape'], swap=res['opt']['swap'], lay=res['opt'].get('lay'), rec=dict(res['fine']['opt'], **{k: v for k, v in res.get('cad', {}).items() if k not in ('faces', 'starts', 'pick', 'free', 'free1', 'coarse', 'fine', 'seconds', 'evals', 'r_c', 'min_len')}), mass=res['opt']['mass'], cad=res.get('cad'))
     return P, O, res
 
 def _raster(V, F, a, b, lo, hi, px=0.25):
@@ -54,12 +54,13 @@ def make(memo, assets, out):
     P, O, res = _pick(memo, assets)
     VP, FP = _mesh(P['frame']); VO, FO = _mesh(O['frame'])
     sh = O['shape']
+    def R_(k): return sh.get(k + '_r', sh[k])                                 # 오른쪽 다리 (없으면 왼쪽과 같음)
     RED, BLU, GRY = '#d62828', '#1f5fbf', '#8a94a3'
     fig = plt.figure(figsize=(16.54, 11.69), dpi=110)                       # A3 가로
     fig.text(0.03, 0.965, 'AI 글래스 — 특허 US 12,265,226 구조 ↔ 물리 최적 설계 비교 도면', fontsize=17, weight='bold')
     fig.text(0.03, 0.942, '회색 점선 = 특허 구조 (도면 비율), 파란 실선 = 최적 설계. 빨간 치수 = 바뀐 치수. 단위 mm. 앞 테 너비 153 mm 는 가정 (특허에 수치 없음).', fontsize=10.5, color='#333')
     # ---- 위: 3면도 (정면 x-z · 평면 x-y · 측면 y-z), 왼쪽 다리 (프로세서 · 배터리 쪽)
-    views = [('정면도 (앞에서)', 0, 2, [0.03, 0.64, 0.36, 0.26]), ('측면도 (다리, 바깥에서)', 1, 2, [0.43, 0.64, 0.55, 0.26]), ('평면도 (위에서)', 0, 1, [0.02, 0.05, 0.22, 0.52])]
+    views = [('정면도 (앞에서)', 0, 2, [0.03, 0.64, 0.36, 0.26]), ('측면도 (왼쪽 다리, 바깥에서 — 오른쪽 치수는 표)', 1, 2, [0.43, 0.64, 0.55, 0.26]), ('평면도 (위에서)', 0, 1, [0.02, 0.05, 0.22, 0.52])]
     for title, a, b, rect in views:
         ax = fig.add_axes(rect); ax.set_title(title, fontsize=12, loc='left')
         V = np.vstack([VP, VO]); lo = V[:, [a, b]].min(0) - 2; hi = V[:, [a, b]].max(0) + 2
@@ -129,12 +130,14 @@ def make(memo, assets, out):
     ax2 = fig.add_axes([0.47, 0.05, 0.21, 0.52]); section(ax2, O, '단면 (위에서 자름) — 최적 설계')
     ax2.legend(loc='upper right', bbox_to_anchor=(1.0, 0.90), fontsize=8.5, title='CAD 형상' if O.get('cad') else None, title_fontsize=8)
     # ---- 오른쪽 아래: 표 (치수 · 성능) + 표제란
-    ax = fig.add_axes([0.70, 0.30, 0.28, 0.27]); ax.axis('off')
+    ax = fig.add_axes([0.70, 0.325, 0.28, 0.25]); ax.axis('off')
     pr, orr = P['rec'], O['rec']
     rows = [('항목', '특허 구조', '최적 설계'),
-            ('앞 하우징 길이', '68 mm', f'{68*sh["len"]:.0f} mm'), ('하우징 높이', '20 mm', f'{20*sh["h"]:.1f} mm'),
-            ('하우징 너비', '8.5 mm', f'{8.5*sh["w"]:.1f} mm'), ('앞쪽 머리 간격', '0 mm', f'{sh["gap"]:+.1f} mm'),
-            ('뒤 배터리 칸 높이', '19 mm', f'{19*sh["pod"]:.1f} mm'),
+            ('(왼쪽 / 오른쪽 다리)', '', ''),
+            ('앞 하우징 길이', '68 mm', f'{68*sh["len"]:.0f} / {68*R_("len"):.0f} mm'), ('하우징 높이', '20 mm', f'{20*sh["h"]:.1f} / {20*R_("h"):.1f} mm'),
+            ('하우징 너비', '8.5 mm', f'{8.5*sh["w"]:.1f} / {8.5*R_("w"):.1f} mm'), ('앞쪽 머리 간격', '0 mm', f'{sh["gap"]:+.1f} / {R_("gap"):+.1f} mm'),
+            ('뒤 배터리 칸 높이', '19 mm', f'{19*sh["pod"]:.1f} / {19*R_("pod"):.1f} mm'),
+            *([('오른쪽 기판 64 위치 (y)', '71 mm', f'{O["lay"]["board64"]:.0f} mm')] if O.get('lay') and 'board64' in O['lay'] else []),
             ('기판 62 · 배터리 60', '기판 머리 쪽 · 배터리 바깥', '배터리 머리 쪽 · 기판 바깥' if O['swap'] else '그대로'),
             ('시트 두께 (0.4 g)', f'{pr.get("t_um", 0):.0f} µm', f'{orr.get("t_um", 0):.0f} µm'),
             *([('구리 시트 CAD', '직사각형 2장', f'둥근 직사각형 {len(O["cad"]["faces"])}장 · R {O["cad"]["r_c"]:g} mm')] if O.get('cad') else []),
@@ -143,8 +146,8 @@ def make(memo, assets, out):
             ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
             ('무게', f'{P["mass"]} g', f'{O["mass"]} g'),
             *([('코받침 하중 (좌 · 우 귀)', f'{bl["patent"]["nose"]} g ({bl["patent"]["ear_l"]} · {bl["patent"]["ear_r"]})', f'{bl["opt"]["nose"]} g ({bl["opt"]["ear_l"]} · {bl["opt"]["ear_r"]})')] if (bl := res.get('balance')) else [])]
-    tb = ax.table(cellText=[r for r in rows], loc='upper left', cellLoc='left', colWidths=[0.28, 0.36, 0.36])
-    tb.auto_set_font_size(False); tb.set_fontsize(7.8); tb.scale(1, 1.06)
+    tb = ax.table(cellText=[r for r in rows], bbox=[0, 0, 1, 1], cellLoc='left', colWidths=[0.28, 0.36, 0.36])   # 행 수와 상관없이 칸 안에 (아래 펼친 그림과 겹치지 않게)
+    tb.auto_set_font_size(False); tb.set_fontsize(7.6)
     for (i, j), c in tb.get_celld().items():
         if i == 0: c.set_facecolor('#1e2761'); c.get_text().set_color('white'); c.get_text().set_weight('bold')
         elif j == 2 and rows[i][1] != rows[i][2]: c.get_text().set_color(RED)
