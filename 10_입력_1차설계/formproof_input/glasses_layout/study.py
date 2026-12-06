@@ -138,13 +138,18 @@ def run(on_event, iters=72, fine=True, params=None, initial=False):
     params: 설계 사양에서 고친 값 (프로세서 · 프로젝터 발열, 구리 질량, 배터리 한도). initial=True 면 특허 구조 판정까지만 (초기 설계 단계)."""
     from . import patent as PA
     p = PA.params(params)
-    old = (PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL)
+    old = (PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL, OP.T_SIDE)
     PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL = p['cpu_W'], p['proj_W'], p['cu_g'], p['t_batt'], p['w_all']
+    OP.T_SIDE = p.get('t_side')
     try:
         return _run(on_event, iters, fine, p, initial)
     finally:
-        PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL = old
+        PT.PARTS['cpu']['W'], PT.PARTS['proj']['W'], OP.CU_G, OP.T_BATT, OP.W_ALL, OP.T_SIDE = old
         GM.set_shape()
+
+def _balance(M, lay, rho, t):
+    from . import balance as BL
+    W, c = BL.com(M, lay, rho, t); return BL.loads(W, c)
 
 def _run(on_event, iters, fine, params, initial):
     t0 = time.time()
@@ -158,7 +163,7 @@ def _run(on_event, iters, fine, params, initial):
                       parts=moving_parts(lay, swap) if lay is not None else None))
     # ④ 물리 판정: 시트 없음 → 특허 구조 (범위 · 면 조합 훑기, 같은 구리 질량)
     z = np.zeros(len(M.wcell)); S = pb.solve(lay0, z, 0.05, adj=False)
-    KEYS = ('skin', 'batt', 'cpu', 'tmax', 'outer', 'board', 'proj', 'skin_temple', 'J')
+    KEYS = ('skin', 'batt', 'cpu', 'tmax', 'outer', 'side_out', 'board', 'proj', 'skin_temple', 'J')
     base = {k_: round(S[k_], 2) for k_ in KEYS}
     frame('none', dict(label='시트 없음 (특허 배치)', **base), z, S, lay0)
     best = None; k = 0
@@ -179,6 +184,7 @@ def _run(on_event, iters, fine, params, initial):
     if initial:
         return dict(version=VERSION, params=params, initial=True, none=base,
                     patent=dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], mass=round(M.mass(OP.CU_G), 1), **{k_: prec[k_] for k_ in KEYS}),
+                    balance=_balance(M, pb.lay, None, 0.0),
                     elapsed_s=round(time.time() - t0, 1))
     patent_rec = dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS})
     mass0 = M.mass(OP.CU_G); mass_max = mass0 + params['mass_add']
@@ -206,13 +212,13 @@ def _run(on_event, iters, fine, params, initial):
                   parity=[[round(float(a_), 2), round(float(b_), 2)] for a_, b_ in zip(sur.Yte[:, 0], sur.Pte[:, 0])]))
     # 능동 학습: 물리 AI 제안 → 실제 계산 → 재학습 (라운드마다), 파레토 = 실제 계산으로 확인된 점만
     ref = np.array([prec['skin'] + 1.0, prec['tmax'] + 1.0])
-    D0, P0 = AI.real_points(data, mass_max, OP.T_BATT)
+    D0, P0 = AI.real_points(data, mass_max, OP.T_BATT, OP.T_SIDE)
     on_event(dict(kind='al_start', ref=ref.round(2).tolist(), pts=P0.round(2).tolist(), patent=[prec['skin'], prec['tmax']],
                   front=P0[AI.front(P0)].round(2).tolist() if len(P0) else []))
     data = list(data)
     def on_round(rec):
         on_event(dict(kind='al_round', **{k_: v_ for k_, v_ in rec.items() if k_ != 'test'}, mae=rec['test']['mae'], r2=rec['test']['r2']))
-    Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=8, q=4, on_round=on_round)
+    Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=8, q=4, on_round=on_round, t_side=OP.T_SIDE)
     Fp = np.array([[d['y']['skin'], d['y']['tmax']] for d in Fd])
     on_event(dict(kind='pareto', front=[dict(skin=round(d['y']['skin'], 2), tmax=round(d['y']['tmax'], 2), mass=round(d['y']['mass'], 2), batt=round(d['y']['batt'], 2),
                                              al=d.get('al'), x={k_: round(v_, 3) for k_, v_ in d['x'].items()}) for d in Fd]))

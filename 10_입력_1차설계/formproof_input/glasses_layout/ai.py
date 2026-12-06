@@ -5,7 +5,7 @@ import os, json, time, numpy as np
 from . import geom as GM, model as MD, opt as OP, parts as PT
 
 FEAT = ['len', 'h', 'w', 'gap', 'pod', 'board', 'cell60', 'swap']
-OUT = ['skin', 'batt', 'mass', 'tmax']                 # 머리 쪽 면 최고 · 배터리 60 · 무게 · 기기 전체 최고
+OUT = ['skin', 'batt', 'mass', 'tmax', 'side']          # + 바깥 옆면 최고                 # 머리 쪽 면 최고 · 배터리 60 · 무게 · 기기 전체 최고
 FEAT_KO = dict(len='앞 하우징 길이', h='하우징 높이', w='하우징 너비', gap='앞쪽 머리 간격', pod='뒤 배터리 칸 높이',
                board='기판 62 위치', cell60='배터리 60 위치', swap='기판 ↔ 배터리 자리')
 
@@ -28,8 +28,9 @@ def evaluate(x, h=1.0):
     from pypardiso import spsolve
     T = MD.T_AMB + spsolve(K, M.rhs(q))
     pen = int((M.headgap[M.occ] < -0.3).sum())
+    oc = M.outer_cells; so = oc[(M.dp[M.occ][oc] > 1.5) & (np.abs(M.Xo[oc]) > 50)]   # 바깥 옆면 (손에 닿는 다리 겉면)
     return dict(skin=float(T[M.contact_cells].max()), batt=float(T[own == 'cell60'].max()), cpu=float(T[own == 'cpu'].max()),
-                tmax=float(T.max()), outer=float(T[M.outer_cells].max()), mass=M.mass(OP.CU_G), lay=lay, pen=pen)
+                tmax=float(T.max()), outer=float(T[M.outer_cells].max()), side=float(T[so].max()), mass=M.mass(OP.CU_G), lay=lay, pen=pen)
 
 def lhs(n, rng):
     """라틴 하이퍼큐브 표본: 형상 5 값 + 위치 2 값 (0..1) + 자리 바꿈 (0/1)."""
@@ -97,7 +98,7 @@ class Surrogate:
         Z = np.stack([self.sy.inverse_transform(m.predict(self.sx.transform(X))) for m in self.models])
         return Z.mean(0), Z.std(0)
 
-def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5):
+def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5, t_side=None):
     """물리 AI 로 많은 후보를 순식간에 평가 → 제약(무게 ≤ 특허, 배터리 ≤ 한도) 안에서 머리 쪽 면이 낮은 순 (불확실성만큼 보수적으로)."""
     rng = np.random.default_rng(seed)
     X = np.empty((n, len(FEAT)))
@@ -107,6 +108,7 @@ def search(sur, mass_max, t_batt, n=200000, seed=1, k=4, w_all=0.5):
     t = time.time(); P, U = sur.predict(X); dt = time.time() - t
     score = P[:, 0] + U[:, 0] + w_all*(P[:, 3] + U[:, 3])     # 목표 = 머리 쪽 면 + w_all × 기기 전체 최고 (불확실성만큼 보수적으로)
     ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
+    if t_side is not None: ok &= P[:, 4] + U[:, 4] <= t_side
     order = np.argsort(np.where(ok, score, 1e9))
     picks = []
     for i in order:
@@ -205,11 +207,12 @@ def hvi(C, F, ref):
     inter = ((an - a).clip(0)*(ref[1] - b).clip(0)).sum(1)
     return box - inter
 
-def real_points(data, mass_max, t_batt):
-    D = [d for d in data if 'error' not in d['y'] and d['y']['mass'] <= mass_max and d['y']['batt'] <= t_batt and d['y'].get('pen', 0) <= 20]
+def real_points(data, mass_max, t_batt, t_side=None):
+    D = [d for d in data if 'error' not in d['y'] and d['y']['mass'] <= mass_max and d['y']['batt'] <= t_batt and d['y'].get('pen', 0) <= 20
+         and (t_side is None or d['y'].get('side', 0) <= t_side)]
     return D, np.array([[d['y']['skin'], d['y']['tmax']] for d in D]) if D else np.zeros((0, 2))
 
-def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=1.0, seed=3, on_round=None):
+def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=1.0, seed=3, on_round=None, t_side=None):
     """라운드마다: 물리 AI 학습 → 후보 n 개 예측 → 조건 충족 후보 중 '낙관 예측(평균 - kappa·불확실성)'이 파레토를 가장 넓히는 q 개
     → 실제 3D 열계산 → 학습 데이터에 더함. 이 과정에서 실제 계산으로 확인된 점만 파레토로 인정."""
     rng = np.random.default_rng(seed)
@@ -223,9 +226,10 @@ def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=
         X[:, 5:7] = rng.random((n, 2)); X[:, 7] = (rng.random(n) > 0.5)
         P, U = sur.predict(X)
         ok = (P[:, 2] + U[:, 2] <= mass_max) & (P[:, 1] + U[:, 1] <= t_batt)
+        if t_side is not None: ok &= P[:, 4] - U[:, 4] <= t_side          # 바깥 옆면: 낙관 예측으로 (확인은 실제 계산)
         L = np.stack([P[:, 0] - kappa*U[:, 0], P[:, 3] - kappa*U[:, 3]], 1)
         idx = np.where(ok)[0]
-        _, Freal = real_points(data, mass_max, t_batt)
+        _, Freal = real_points(data, mass_max, t_batt, t_side)
         F = Freal[front(Freal)] if len(Freal) else Freal
         hv0 = hv(F, ref)
         cand = idx[np.argsort(L[idx, 0] + L[idx, 1])[:20000]]           # 계산 줄이려 먼저 2만 개로
@@ -244,13 +248,13 @@ def active_learning(data, mass_max, t_batt, ref, rounds=8, q=4, n=200000, kappa=
             x = dict(zip(FEAT, X[i].tolist())); x['swap'] = float(round(x['swap']))
             y = evaluate(x); data.append(dict(x=x, y=y, al=r + 1))
             rec['picks'].append(dict(x={k: round(v, 3) for k, v in x.items()}, pred=dict(skin=round(float(P[i, 0]), 2), tmax=round(float(P[i, 3]), 2)),
-                                     real=dict(skin=round(y['skin'], 2), tmax=round(y['tmax'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2)),
-                                     ok=bool(y['mass'] <= mass_max and y['batt'] <= t_batt)))
-        _, Freal = real_points(data, mass_max, t_batt)
+                                     real=dict(skin=round(y['skin'], 2), tmax=round(y['tmax'], 2), batt=round(y['batt'], 2), mass=round(y['mass'], 2), side=round(y['side'], 2)),
+                                     ok=bool(y['mass'] <= mass_max and y['batt'] <= t_batt and (t_side is None or y['side'] <= t_side))))
+        _, Freal = real_points(data, mass_max, t_batt, t_side)
         rec['hv_after'] = round(hv(Freal[front(Freal)], ref), 3)
         hist.append(rec)
         if on_round: on_round(rec)
     GM.set_shape()
-    D, Pr = real_points(data, mass_max, t_batt)
+    D, Pr = real_points(data, mass_max, t_batt, t_side)
     fi = front(Pr)
     return [D[i] for i in fi], hist

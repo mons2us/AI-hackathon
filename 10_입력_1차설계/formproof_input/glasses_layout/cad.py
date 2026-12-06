@@ -10,6 +10,8 @@ import numpy as np, time, json, base64, os
 
 R_C = 2.0          # 모서리 반경 mm (가정: 금형 · 레이저 절단 기본값)
 MIN_L = 6.0        # 이보다 짧은 직사각형은 없앰 (붙이기 어려움, 가정)
+SIDE_LIM = None    # 바깥 옆면(손에 닿는 다리 겉면) 최고 온도 한도 °C (None = 없음)
+W_SIDE = 2.0
 FACES = [(s, f) for s in (-1, 1) for f in ('in', 'out', 'top', 'bot')]
 FACE_KO = {'in': '머리 쪽 벽', 'out': '바깥 벽', 'top': '윗벽', 'bot': '아랫벽'}
 
@@ -61,6 +63,7 @@ def search(pb, lay, fid, Y, Z, p0, on_step=None, sweeps=6):
         t = float(np.clip(t, OP.T_MIN, OP.T_MAX))
         S = pb.solve(lay, r, t, adj=False); n[0] += 1
         pen += 2.0*max(0.0, S['batt'] - OP.T_BATT)
+        if SIDE_LIM is not None: pen += W_SIDE*max(0.0, S['side_out'] - SIDE_LIM)      # 최고값 그대로 (패턴 탐색은 미분 불필요)
         return S['skin_p'] + OP.W_ALL*S['tmax_p'] + pen, S, r, t
     p = {i: list(v) for i, v in p0.items()}
     best, S, r, t = J(p)
@@ -159,7 +162,7 @@ def postprocess(memo_path):
         s, f = FACES[i]; rect = f in ('in', 'out')
         faces.append(dict(side='왼쪽' if s < 0 else '오른쪽', face=FACE_KO[f], y0=round(y0, 1), y1=round(y1, 1), z0=round(z0, 1) if rect else None, z1=round(z1, 1) if rect else None,
                           length=round(y1 - y0, 1), height=round(z1 - z0, 1) if rect else None, r=R_C if rect else 0))
-    rec = dict(label=f'CAD 형상: 벽면별 둥근 직사각형 {len(faces)}장 (R {R_C:g} mm)', **{k: v[k] for k in ('skin', 'batt', 'cpu', 'tmax', 'outer', 'board', 'proj')}, t_um=v['t_um'])
+    rec = dict(label=f'CAD 형상: 벽면별 둥근 직사각형 {len(faces)}장 (R {R_C:g} mm)', **{k: v[k] for k in ('skin', 'batt', 'cpu', 'tmax', 'outer', 'side_out', 'board', 'proj')}, t_um=v['t_um'])
     i = next(k for k, e in enumerate(ev) if e.get('tag') == 'final') + 1
     new = [dict(kind='stage', stage='cad', note=f'구리 시트 CAD 형상 탐색: 벽면별 둥근 직사각형 (y0 · y1 · z0 · z1, R {R_C:g} mm) — 출발점 2 개, 3D 열계산 {sum(r["evals"] for r in res)}회')]
     new += fr_keep
@@ -168,6 +171,11 @@ def postprocess(memo_path):
     R['cad'] = dict(r_c=R_C, min_len=MIN_L, faces=faces, starts=[dict(why=r['why'], J=round(r['J'], 2), evals=r['evals'], skin=round(r['S']['skin'], 2), tmax=round(r['S']['tmax'], 2)) for r in res],
                     pick=best['why'], evals=sum(r['evals'] for r in res), seconds=round(time.time() - t0, 1),
                     free=dict(skin=R['fine']['opt']['skin'], tmax=R['fine']['opt']['tmax'], batt=R['fine']['opt']['batt'], t_um=R['fine']['opt']['t_um']), **v)
+    # 착용 균형 (0.5 mm): 특허 구조 · 최적 설계
+    from . import balance as BL
+    W1, c1 = BL.com(Mf, lay, xf, v['t_um']*1e-3); GM.set_shape(); Mp = MD.Model(0.5); pbp = OP.Problem(Mp); rp = OP.patent_sheet(pbp, 12, 72).astype(float)
+    W0, c0 = BL.com(Mp, pbp.lay, rp, OP.t_for_mass(Mp, rp))
+    R['balance'] = dict(patent=BL.loads(W0, c0), opt=BL.loads(W1, c1), support=dict(nose_y=BL.Y_NOSE, ear_x=BL.X_EAR, ear_y=BL.Y_EAR))
     OP.CU_G, OP.T_BATT, OP.W_ALL = old; GM.set_shape()
     with open(memo_path, 'w', encoding='utf-8') as f:
         json.dump(Mm, f, ensure_ascii=False)
@@ -219,13 +227,15 @@ def grad_search(pb, lay, fid, Y, Z, p0, iters=36, on_frame=None, log=print):
         t = float(np.clip(OP.CU_G/(A*M.h**2*MD.CU_DENS), OP.T_MIN, OP.T_MAX))
         S = pb.solve(lay, rho, t)
         wb = 2.0 if S['batt_p'] > OP.T_BATT else 0.0
-        J = S['skin_p'] + OP.W_ALL*S['tmax_p'] + wb*(S['batt_p'] - OP.T_BATT)
-        rec = dict(it=it, iters=iters, skin=round(S['skin'], 2), tmax=round(S['tmax'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1), J=round(J, 3), w=w)
+        # 미분용: p-norm 은 최고값보다 낮게 나옴 → 한도를 (최고 − p-norm) 만큼 내려 같은 뜻으로 맞춤
+        wo = W_SIDE if (SIDE_LIM is not None and S['side_out'] > SIDE_LIM) else 0.0
+        J = S['skin_p'] + OP.W_ALL*S['tmax_p'] + wb*(S['batt_p'] - OP.T_BATT) + (wo*(S['side_out'] - SIDE_LIM) if wo else 0.0)
+        rec = dict(it=it, iters=iters, skin=round(S['skin'], 2), tmax=round(S['tmax'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), side_out=round(S['side_out'], 2), t_um=round(t*1e3, 1), J=round(J, 3), w=w)
         hist.append(rec)
         if on_frame: on_frame(p, rec, rho, S)
         if log and (it % 6 == 0 or it == iters): log(rec)
         if it == iters: break
-        drho, dt = pb.grad_sheet(S, rho, t, [(1.0, S['dJs']), (OP.W_ALL, S['dJa']), (wb, S['dJb'])])
+        drho, dt = pb.grad_sheet(S, rho, t, [(1.0, S['dJs']), (OP.W_ALL, S['dJa']), (wb, S['dJb']), (wo, S['dJo'])])
         if A_lo < A < A_hi: drho = drho + dt*(-t/A)
         g = np.zeros_like(x)
         for j, (i, k) in enumerate(keys):
@@ -245,6 +255,7 @@ def postprocess2(memo_path, backup_path=None):
     import trimesh
     Mm = json.load(open(backup_path or memo_path, encoding='utf-8')); ev = Mm['events']; R = Mm['result']
     p_ = PA.params(R['params']); old = (OP.CU_G, OP.T_BATT, OP.W_ALL); OP.CU_G, OP.T_BATT, OP.W_ALL = p_['cu_g'], p_['t_batt'], p_['w_all']
+    global SIDE_LIM; SIDE_LIM = p_.get('t_side')
     t0 = time.time(); op = R['opt']; lay = op['lay']; win = op['start']
     # 이긴 출발점의 마지막 1 mm 자유 형상
     cur = None; last = None
@@ -259,11 +270,12 @@ def postprocess2(memo_path, backup_path=None):
     free1 = np.frombuffer(base64.b64decode(last[1]['rho']), np.uint8)[:len(W1)] > 127
     _, j = cKDTree(W1).query(np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1)); on1 = free1[j]
     Mf = MD.Model(0.5, swap=op['swap']); fidf, Yf, Zf = face_of(Mf); pf = OP.Problem(Mf)
-    study._TC[0] = np.frombuffer(base64.b64decode(sc['tcells']), np.uint32)
+    # ② 1 mm 탐색 프레임은 이긴 출발점의 1 mm 장면 위에 (같은 형상 · 배치 · 칸 순서) — 온도 색도 그 1 mm 계산 그대로
+    sc1 = last[0]; study._TC[0] = np.frombuffer(base64.b64decode(sc1['tcells']), np.uint32)
     frames = []
     def on_step(p, S, r, t, n, step):
-        frames.append(dict(kind='frame', tag='cad', rho=study._b64((raster(p, fidf, Yf, Zf)*255).astype(np.uint8)),
-                           rec=dict(it=n, step=step, skin=round(S['skin'], 2), tmax=round(S['tmax'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), t_um=round(t*1e3, 1))))
+        frames.append(dict(kind='frame', tag='cad', use_start=win, rho=study._b64((raster(p, fid, Y, Z)*255).astype(np.uint8)), T=study._q(S['T']),
+                           rec=dict(it=n, step=step, skin=round(S['skin'], 2), tmax=round(S['tmax'], 2), batt=round(S['batt'], 2), cpu=round(S['cpu'], 2), side_out=round(S['side_out'], 2), t_um=round(t*1e3, 1))))
     starts = [('1 mm 자유 형상(① 미분 결과)을 직사각형으로 맞춤', fit(on1, fid, Y, Z))]
     pp = {i: [0.0, 0.0, 0.0, 0.0] for i in range(8)}; pp[0] = [12.0, min(72.0, GM.Y_E - 0.6), float(Z[fid >= 0].min()), float(Z[fid >= 0].max())]; pp[1] = list(pp[0])
     starts.append(('특허 310 직사각형 (왼쪽 머리 쪽 · 바깥 12–72 mm)', pp))
@@ -274,6 +286,14 @@ def postprocess2(memo_path, backup_path=None):
     fr_keep = frames[best['frames'][0]:best['frames'][1]]
     if len(fr_keep) > 24: fr_keep = [fr_keep[int(i)] for i in np.linspace(0, len(fr_keep) - 1, 24)]
     t1 = time.time() - t0
+    # 1 mm 장면 시트도 조밀한 곡면으로 (② 1 mm 구간 경계가 매끈하게)
+    P1 = np.stack([M.Xo[M.wcell], M.Yo[M.wcell], M.Zo[M.wcell]], 1); on1a = np.zeros(len(P1), bool)
+    for e in fr_keep: on1a |= np.frombuffer(base64.b64decode(e['rho']), np.uint8)[:len(P1)] > 60
+    dm1 = GM.cavity_mesh(0.4); dv1, _ = cKDTree(P1[on1a]).query(dm1.vertices, distance_upper_bound=3.0)
+    sm1 = trimesh.Trimesh(dm1.vertices, dm1.faces[np.isfinite(dv1)[dm1.faces].all(1)], process=True); sm1.remove_unreferenced_vertices()
+    d1, j1 = cKDTree(P1).query(sm1.vertices); sm1.vertices = sm1.vertices - sm1.vertex_normals*0.15
+    sc1['sheet'] = study._mesh_dict(sm1); sc1['sheet_vi'] = study._b64(np.where(d1 < 1.2*M.h, j1, -1).astype(np.int32)); sc1['sheet_dense'] = True
+    study._TC[0] = np.frombuffer(base64.b64decode(sc['tcells']), np.uint32)
     # 1 mm 결과를 0.5 mm 로 판정 (정밀 탐색 전 기준)
     xc = raster(best['p'], fidf, Yf, Zf).astype(float); vc, _ = OP.verify(Mf, lay, xc)
     # 0.5 mm 미분
@@ -284,12 +304,13 @@ def postprocess2(memo_path, backup_path=None):
     t2 = time.time(); g = grad_search(pf, lay, fidf, Yf, Zf, best['p'], on_frame=on_frame); t2 = time.time() - t2
     xg = raster(g['p'], fidf, Yf, Zf).astype(float); vg, Sg = OP.verify(Mf, lay, xg)
     Jc = vc['skin'] + 0  # 표시용
-    use_g = vg['J'] <= vc['J']
+    ok_t = lambda vv: OP.T_MIN*1e3 - 1e-6 <= vv['t_um'] <= OP.T_MAX*1e3 + 1e-6      # 두께 범위 (가정 12 ~ 100 µm) 밖이면 쓰지 않음
+    use_g = ok_t(vg) and (vg['J'] <= vc['J'] or not ok_t(vc))
     pfin, xf, v = (g['p'], xg, vg) if use_g else (best['p'], xc, vc)
     if not use_g: _, Sg = OP.verify(Mf, lay, xc)
     # 화면용 시트 곡면 (조밀)
-    Pf = np.stack([Mf.Xo[Mf.wcell], Mf.Yo[Mf.wcell], Mf.Zo[Mf.wcell]], 1); on_any = xf > 0.5
-    for e in fr_keep + ffr:
+    Pf = np.stack([Mf.Xo[Mf.wcell], Mf.Yo[Mf.wcell], Mf.Zo[Mf.wcell]], 1); on_any = (xf > 0.5) | (xc > 0.5)
+    for e in ffr:
         on_any |= np.frombuffer(base64.b64decode(e['rho']), np.uint8)[:len(Pf)] > 60
     dm = GM.cavity_mesh(0.4); dv, _ = cKDTree(Pf[on_any]).query(dm.vertices, distance_upper_bound=3.0)
     sm = trimesh.Trimesh(dm.vertices, dm.faces[np.isfinite(dv)[dm.faces].all(1)], process=True); sm.remove_unreferenced_vertices()
@@ -297,13 +318,15 @@ def postprocess2(memo_path, backup_path=None):
     sm.vertices = sm.vertices - sm.vertex_normals*0.15
     sc['sheet'] = study._mesh_dict(sm); sc['sheet_vi'] = study._b64(vi); sc['sheet_dense'] = True
     for e in fr_keep + ffr: e['parts'] = None
+    if fr_keep: fr_keep[0]['parts'] = last[1].get('parts') or parts      # 이긴 출발점의 부품 배치
+    if ffr: ffr[0]['parts'] = parts
     faces = []
     for i, (y0, y1, z0, z1) in sorted(pfin.items()):
         if y1 - y0 < MIN_L: continue
         s, f = FACES[i]; rect = f in ('in', 'out')
         faces.append(dict(side='왼쪽' if s < 0 else '오른쪽', face=FACE_KO[f], y0=round(y0, 1), y1=round(y1, 1), z0=round(z0, 1) if rect else None, z1=round(z1, 1) if rect else None,
                           length=round(y1 - y0, 1), height=round(z1 - z0, 1) if rect else None, r=R_C if rect else 0))
-    rec = dict(label=f'CAD 형상: 벽면별 둥근 직사각형 {len(faces)}장 (R {R_C:g} mm)', **{k: v[k] for k in ('skin', 'batt', 'cpu', 'tmax', 'outer', 'board', 'proj')}, t_um=v['t_um'])
+    rec = dict(label=f'CAD 형상: 벽면별 둥근 직사각형 {len(faces)}장 (R {R_C:g} mm)', **{k: v[k] for k in ('skin', 'batt', 'cpu', 'tmax', 'outer', 'side_out', 'board', 'proj')}, t_um=v['t_um'])
     i = next(k for k, e in enumerate(ev) if e is sc) + 1
     new = [dict(kind='stage', stage='cad', note=f'② 제조 CAD: 벽면별 둥근 직사각형 치수 (R {R_C:g} mm) — 1 mm 3D 열계산으로 넓게 (출발점 2 개, {sum(r["evals"] for r in res)}회)', parts=parts)]
     new += fr_keep
@@ -312,11 +335,16 @@ def postprocess2(memo_path, backup_path=None):
     new.append(dict(kind='stage', stage='verify', note='③ 정밀 검증: 최종 CAD 형상 (경계 그대로) 0.5 mm 판정'))
     new.append(dict(kind='frame', tag='final_cad', rec=rec, rho=study._b64((xf*255).astype(np.uint8)), T=study._q(Sg['T']), parts=parts))
     ev[i:i] = new
-    sl = lambda vv: {k: round(vv[k], 2) for k in ('skin', 'tmax', 'batt', 'outer', 't_um')}
+    sl = lambda vv: {k: round(vv[k], 2) for k in ('skin', 'tmax', 'batt', 'outer', 'side_out', 't_um')}
     R['cad'] = dict(r_c=R_C, min_len=MIN_L, faces=faces, pick=best['why'],
                     coarse=dict(evals=sum(r['evals'] for r in res), seconds=round(t1, 1), starts=[dict(why=r['why'], J=round(r['J'], 2), evals=r['evals'], skin=round(r['S']['skin'], 2), tmax=round(r['S']['tmax'], 2)) for r in res], fine_check=sl(vc)),
                     fine=dict(iters=len(g['hist']) - 1, seconds=round(t2, 1), start=g['hist'][0], end=g['hist'][-1], verify=sl(vg), used=bool(use_g)),
                     seconds=round(time.time() - t0, 1), evals=sum(r['evals'] for r in res), free=dict(skin=R['fine']['opt']['skin'], tmax=R['fine']['opt']['tmax'], batt=R['fine']['opt']['batt'], t_um=R['fine']['opt']['t_um']), **v)
+    # 착용 균형 (0.5 mm): 특허 구조 · 최적 설계
+    from . import balance as BL
+    W1, c1 = BL.com(Mf, lay, xf, v['t_um']*1e-3); GM.set_shape(); Mp = MD.Model(0.5); pbp = OP.Problem(Mp); rp = OP.patent_sheet(pbp, 12, 72).astype(float)
+    W0, c0 = BL.com(Mp, pbp.lay, rp, OP.t_for_mass(Mp, rp))
+    R['balance'] = dict(patent=BL.loads(W0, c0), opt=BL.loads(W1, c1), support=dict(nose_y=BL.Y_NOSE, ear_x=BL.X_EAR, ear_y=BL.Y_EAR))
     OP.CU_G, OP.T_BATT, OP.W_ALL = old; GM.set_shape()
     with open(memo_path, 'w', encoding='utf-8') as f:
         json.dump(Mm, f, ensure_ascii=False)

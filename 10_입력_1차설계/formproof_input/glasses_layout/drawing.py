@@ -139,10 +139,12 @@ def make(memo, assets, out):
             ('시트 두께 (0.4 g)', f'{pr.get("t_um", 0):.0f} µm', f'{orr.get("t_um", 0):.0f} µm'),
             *([('구리 시트 CAD', '직사각형 2장', f'둥근 직사각형 {len(O["cad"]["faces"])}장 · R {O["cad"]["r_c"]:g} mm')] if O.get('cad') else []),
             ('머리 쪽 면 최고', f'{pr["skin"]:.1f} °C', f'{orr["skin"]:.1f} °C'), ('기기 최고 (프로세서)', f'{pr["tmax"]:.1f} °C', f'{orr["tmax"]:.1f} °C'),
-            ('바깥 면 최고', f'{pr["outer"]:.1f} °C', f'{orr["outer"]:.1f} °C'), ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
-            ('무게', f'{P["mass"]} g', f'{O["mass"]} g')]
+            *([('바깥 옆면 최고', f'{pr["side_out"]:.1f} °C', f'{orr["side_out"]:.1f} °C')] if 'side_out' in pr and 'side_out' in orr else [('바깥 면 최고', f'{pr["outer"]:.1f} °C', f'{orr["outer"]:.1f} °C')]),
+            ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
+            ('무게', f'{P["mass"]} g', f'{O["mass"]} g'),
+            *([('코받침 하중 (좌 · 우 귀)', f'{bl["patent"]["nose"]} g ({bl["patent"]["ear_l"]} · {bl["patent"]["ear_r"]})', f'{bl["opt"]["nose"]} g ({bl["opt"]["ear_l"]} · {bl["opt"]["ear_r"]})')] if (bl := res.get('balance')) else [])]
     tb = ax.table(cellText=[r for r in rows], loc='upper left', cellLoc='left', colWidths=[0.28, 0.36, 0.36])
-    tb.auto_set_font_size(False); tb.set_fontsize(8.0); tb.scale(1, 1.18)
+    tb.auto_set_font_size(False); tb.set_fontsize(7.8); tb.scale(1, 1.06)
     for (i, j), c in tb.get_celld().items():
         if i == 0: c.set_facecolor('#1e2761'); c.get_text().set_color('white'); c.get_text().set_weight('bold')
         elif j == 2 and rows[i][1] != rows[i][2]: c.get_text().set_color(RED)

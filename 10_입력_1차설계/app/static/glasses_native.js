@@ -200,17 +200,21 @@ function layOffFrame(){const v=$('#views');v.classList.remove('lay');}
 G.exit=exitScene;G._ic=innerCam;
 
 /* ---------- 성능 칸 */
-function rowsFrom(r,src,base,params,massv){
+function rowsFrom(r,src,base,params,massv,bal,bal0){
   const lim=base||r,mm=G.massMax;
   const R=[
     {key:'skin',label:'머리 쪽 면 최고 온도 (최소화 목표)',value:+r.skin.toFixed(1),unit:'°C',op:'<=',limit:+lim.skin.toFixed(1),source:'특허 310 목적: 착용자 불편 방지 — 특허 구조 값보다 낮게'},
     {key:'tmax',label:'기기 최고 온도 · 프로세서 (최소화 목표)',value:+(r.tmax??r.cpu).toFixed(1),unit:'°C',op:'<=',limit:+(lim.tmax??lim.cpu).toFixed(1),source:'특허 310 목적: 부품 국부 과열 방지 — 특허 구조 값보다 낮게'},
-    {key:'outer',label:'바깥 면 최고 온도',value:r.outer!=null?+r.outer.toFixed(1):null,unit:'°C',op:'<=',limit:lim.outer!=null?+lim.outer.toFixed(1):null,source:'손에 닿는 바깥 면 — 참고'},
+    {key:'side',label:'바깥 옆면 최고 온도 (손에 닿는 다리 겉면)',value:r.side_out!=null?+r.side_out.toFixed(1):null,unit:'°C',op:'<=',limit:params.t_side??null,source:'설계 사양: 특허 구조 수준(약 37 °C)보다 뜨거워지지 않게 (가정) — 머리 쪽 열을 바깥으로 떠넘기지 않도록'},
     {key:'batt',label:'배터리 60 온도',value:+r.batt.toFixed(1),unit:'°C',op:'<=',limit:params.t_batt,source:'설계 사양: 리튬 폴리머 사용 온도 (가정)'},
-    {key:'mass',label:'무게 (특허 + 한도)',value:massv,unit:'g',op:'<=',limit:mm,source:`설계 사양: 특허 ${G.massPat} g + ${params.mass_add} g`}];
+    {key:'mass',label:'무게 (특허 + 한도)',value:massv,unit:'g',op:'<=',limit:mm,source:`설계 사양: 특허 ${G.massPat} g + ${params.mass_add} g`},
+    ...(bal?[{key:'nose',label:'코받침 하중 (착용 균형)',value:bal.nose,unit:'g',op:'<=',limit:(bal0||bal).nose,ref:true,
+      tag:bal0&&Math.abs(bal.nose-bal0.nose)>=0.05?`${bal.nose>bal0.nose?'+':''}${(bal.nose-bal0.nose).toFixed(1)} g`:'기준',
+      sub:`무게의 ${bal.nose_pct}% · 귀 왼쪽 ${bal.ear_l} g · 오른쪽 ${bal.ear_r} g`,
+      source:'무게 중심에서 계산한 코받침 · 양쪽 귀 하중 (받침 위치: 코받침 패드 · 마네킹 귀 맨 위, 가정) — 낮을수록 코가 편함'}]:[])];
   // 머리 쪽 면 · 기기 최고 = 최소화 목표 (합격선 없음): 특허 구조와 비교만 표시. 판정(충족 개수)은 배터리 · 무게만
   return R.filter(m=>m.value!=null&&m.limit!=null).map(m=>{const obj=m.key==='skin'||m.key==='tmax',d=m.value-m.limit;
-    return Object.assign(m,{name:m.key,ok:m.value<=m.limit+1e-9,ref:obj||m.key==='outer',src},obj?{tag:Math.abs(d)<0.05?'기준':d<0?`${d.toFixed(1)} °C`:`+${d.toFixed(1)} °C`,
+    return Object.assign(m,{name:m.key,ok:m.value<=m.limit+1e-9,ref:obj||!!m.ref,src},obj?{tag:Math.abs(d)<0.05?'기준':d<0?`${d.toFixed(1)} °C`:`+${d.toFixed(1)} °C`,
       sub:`특허 구조 ${m.limit} °C 대비 · 낮을수록 좋음`,source:m.source+(m.key==='skin'?' · 참고: IEC 62368-1 몸에 닿는 기기(8 h 이상) 접촉 온도 한도 43~48 °C (재질별)':'')}:{});});
 }
 function putRows(rows,keepV0){
@@ -241,9 +245,9 @@ async function stream(mode,on){
   }
 }
 function frameIn(e){
-  if(e.kind==='scene'){addScene(e);G.recvSc=G.SC.length-1;return null;}
+  if(e.kind==='scene'){addScene(e);G.recvSc=G.SC.length-1;if(e.start){(G.scByStart||(G.scByStart={}))[e.start]=G.recvSc;G.nSt=Math.max(G.nSt||0,e.start);}return null;}
   if(e.kind!=='frame')return null;
-  e.sc=G.recvSc;e._parts=e.parts||G.lastParts;if(e.parts)G.lastParts=e.parts;
+  e.sc=e.use_start&&G.scByStart&&G.scByStart[e.use_start]!=null?G.scByStart[e.use_start]:G.recvSc;e._parts=e.parts||G.lastParts;if(e.parts)G.lastParts=e.parts;
   if(e.tag==='none')G.F.none=e;if(e.tag==='patent')G.F.patent=e;if(e.tag==='final')G.F.final=e;if(e.tag==='final_cad')G.F.cad=e;
   return e;
 }
@@ -267,7 +271,7 @@ G.initial=async function(params){
     G.res0=R0;G.hasMemo=!!res.has_memo;G.pr=R0.params;
     G.massPat=p.mass!=null?p.mass:71.1;G.massMax=+(G.massPat+R0.params.mass_add).toFixed(1);
     if(G.F.patent)show(G.F.patent);
-    putRows(rowsFrom(p,'정밀 계산',null,R0.params,G.massPat));
+    putRows(rowsFrom(p,'정밀 계산',null,R0.params,G.massPat,R0.balance,null));
     $('#kMass').textContent=`${G.massPat} g`;
     setPhase('초기 설계 · 특허 구조','정밀 계산');legends();
     G.ghostGeo=G.SC[0].geo;
@@ -285,7 +289,7 @@ const H=[];          // 그래프 점 {x, skin, tmax, st}
 function aiPanel(){let el=$('#gAI');if(!el){el=document.createElement('div');el.id='gAI';el.className='candp';$('#vMain').appendChild(el);}return el;}
 G.optimize=async function(){
   if(S.opt||!G.res0)return;
-  S.opt=S.optLast={gls:true,hist:[]};updateOpt();updateActs();H.length=0;G.front=null;G.lastMass=null;G.stage=1;G.aiRounds=[];G.nAdj=0;G.nC=0;G.nC2=0;
+  S.opt=S.optLast={gls:true,hist:[]};updateOpt();updateActs();H.length=0;G.front=null;G.lastMass=null;G.scByStart={};G.nSt=0;G.stage=1;G.aiRounds=[];G.nAdj=0;G.nC=0;G.nC2=0;
   const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optRp').hidden=true;$('#optBar').style.width='0';
   $('#stp1').textContent='① AI 탐색';$('#stpR').hidden=false;$('#stpR').textContent='② 제조 CAD';$('#stp2').textContent='③ 정밀 검증';optStage(1);
   $('#optPhase').hidden=false;$('#optPhase').textContent='① AI 탐색 ·';$('#optText').textContent='준비 중';
@@ -324,10 +328,10 @@ G.optimize=async function(){
       const fr=frameIn(e);if(!fr)return;
       if(fr.tag==='opt'||fr.tag==='cad'||fr.tag==='cad_fine'||fr.tag==='final_cad'){
         nFr++;show(fr);legends();const r=fr.rec;
-        const hx=fr.tag==='opt'?8+(++G.nAdj):fr.tag==='cad'?83+(++G.nC):fr.tag==='cad_fine'?107+(G.nC2++):127.5;H.push({x:hx,skin:r.skin,tmax:r.tmax??r.cpu,st:fr.tag==='opt'?2:fr.tag==='final_cad'?4:3,start:r.start});
+        const o2=8+25*(G.nSt||3),hx=fr.tag==='opt'?8+(++G.nAdj):fr.tag==='cad'?o2+(++G.nC):fr.tag==='cad_fine'?o2+24+(G.nC2++):o2+43.5;H.push({x:hx,skin:r.skin,tmax:r.tmax??r.cpu,side:r.side_out,st:fr.tag==='opt'?2:fr.tag==='final_cad'?4:3,start:r.start});
         const src=fr.tag==='opt'||fr.tag==='cad'?'3D 열계산 (1 mm)':'정밀 계산 (0.5 mm)';
         if(r.outer==null&&G.lastOuter!=null)r.outer=G.lastOuter;
-        putRows(rowsFrom(Object.assign({outer:null},r),src,P0,G.pr,r.mass!=null&&r.mass>5?r.mass:(G.lastMass||G.massPat)),true);
+        putRows(rowsFrom(Object.assign({side_out:null},r),src,P0,G.pr,r.mass!=null&&r.mass>5?r.mass:(G.lastMass||G.massPat)),true);
         if(r.mass>5)G.lastMass=r.mass;
         $('#kMass').textContent=`${G.lastMass||G.massPat} g`;
         $('#optBar').style.width=`${100*Math.min(nFr,total)/total}%`;$('#roIt').textContent=`${Math.min(nFr,total)}/${total}`;
@@ -354,9 +358,9 @@ async function finish(res){
   const FF=G.F.cad||G.F.final;
   G.R=R0;G.stage=4;optStage(3);$('#optPhase').textContent='';
   if(FF){show(FF);G.rec=Object.assign({},FF.rec,o);FF.rec=G.rec;}if(G.F.patent)G.F.patent.rec=Object.assign({},G.F.patent.rec,p);legends();
-  const rows=rowsFrom(o,'정밀 계산 (0.5 mm)',p,R0.params,op.mass);
+  const B=R0.balance||{};const rows=rowsFrom(o,'정밀 계산 (0.5 mm)',p,R0.params,op.mass,B.opt,B.patent);
   // 처음 값(v0) = 같은 0.5 mm 정밀 계산의 특허 구조
-  const rp=rowsFrom(p,'',p,R0.params,R0.patent.mass);rows.forEach(m=>{const q=rp.find(x=>x.key===m.key);if(q)m.v0=q.value;});
+  const rp=rowsFrom(p,'',p,R0.params,R0.patent.mass,B.patent,B.patent);rows.forEach(m=>{const q=rp.find(x=>x.key===m.key);if(q)m.v0=q.value;});
   S.rows=rows;drawMetrics();
   const nf=rows.filter(m=>!m.ok&&!m.ref).length;$('#perfTag').className='tag '+(nf?'amber':'green');$('#perfTag').textContent=nf?`미충족 ${nf}개`:'목표 모두 충족';
   $('#kMass').textContent=`${op.mass} g`;$('#pTitle').textContent='최적 설계 성능';setPhase('최적 설계','정밀 계산 (0.5 mm)');
@@ -372,7 +376,7 @@ async function finish(res){
     V3.cmp={on:false,toggle:cmpGls,draw:cmpDraw,mA:R0.patent.mass,mB:op.mass};$('#vCmp').hidden=false;}
   if(R0.cad){const c=R0.cad;
     if(c.coarse)plog(`② 제조 CAD (1 mm): 출발점 2 개 · 3D 열계산 ${c.coarse.evals}회 · 같은 값으로 수렴 → 0.5 mm 판정 머리 쪽 ${fmt1(c.coarse.fine_check.skin)} · 기기 최고 ${fmt1(c.coarse.fine_check.tmax)} °C`);
-    if(c.fine)plog(`② 제조 CAD (0.5 mm 미분 ${c.fine.iters}회): 머리 쪽 ${fmt1(c.fine.verify.skin)} · 기기 최고 ${fmt1(c.fine.verify.tmax)} °C · 두께 ${c.fine.verify.t_um} µm`);
+    if(c.fine)plog(`② 제조 CAD (0.5 mm 미분 ${c.fine.iters}회): 머리 쪽 ${fmt1(c.fine.verify.skin)} · 기기 최고 ${fmt1(c.fine.verify.tmax)} °C · 두께 ${c.fine.verify.t_um} µm`+(c.fine.used?'':' <em>— 두께 하한(12 µm) 밖이라 1 mm 결과를 씀</em>'));
     plog(`③ 정밀 검증: 둥근 직사각형 <b>${c.faces.length}장</b> (R ${c.r_c} mm) · 머리 쪽 <b>${fmt1(c.skin)} °C</b> · 기기 최고 ${fmt1(c.tmax)} °C`);}
   S._done=true;setStep(3);
   plog(`정밀 계산 (0.5 mm) · 머리 쪽 <b>${fmt1(p.skin)} → ${fmt1(o.skin)} °C</b> · 기기 최고 ${fmt1(p.tmax)} → ${fmt1(o.tmax)} °C`+(res.mode==='replay'?' <em>(저장된 계산 재생)</em>':''));
@@ -432,10 +436,10 @@ G.spark=function(){
   if(c.width!==Math.round(W*dpr)||c.height!==Math.round(Hh*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(Hh*dpr);}
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);
   const L=30,Rr=8,T=16,B=16,pw=W-L-Rr,ph=Hh-T-B,FS=Hh>230?12:10.5;
-  const nA=8,nO=75,nC=43,N=nA+nO+nC+3,xA=L+pw*nA/N,xO=L+pw*(nA+nO)/N,xC=L+pw*(nA+nO+nC)/N,xF=L+pw*(nA+nO+24)/N;
+  const nA=8,nO=25*(G.stage>=2?(G.nSt||3):Math.max(G.nSt||0,3)),nC=43,N=nA+nO+nC+3,xA=L+pw*nA/N,xO=L+pw*(nA+nO)/N,xC=L+pw*(nA+nO+nC)/N,xF=L+pw*(nA+nO+24)/N;
   const X=x=>L+pw*Math.min(x,N)/N;
   const P0=G.res0?G.res0.patent:null;
-  let lo=36,hi=46;H.forEach(h=>{lo=Math.min(lo,h.skin-0.5);hi=Math.max(hi,h.tmax+0.5);});if(P0){hi=Math.max(hi,P0.tmax+0.8);}
+  let lo=36,hi=46;H.forEach(h=>{lo=Math.min(lo,h.skin-0.5,h.side!=null?h.side-0.5:99);hi=Math.max(hi,h.tmax+0.5);});if(P0){hi=Math.max(hi,P0.tmax+0.8);}
   lo=Math.floor(lo);hi=Math.ceil(hi);const Y=v=>T+ph*(1-(v-lo)/(hi-lo));
   g.font=FS+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.textBaseline='middle';
   g.fillStyle='rgba(77,141,255,.08)';g.fillRect(L,T,xO-L,ph);g.fillStyle=G.stage>=2?'rgba(195,139,255,.12)':'rgba(255,255,255,.02)';g.fillRect(xO,T,xC-xO,ph);g.fillStyle=G.stage>=3?'rgba(31,191,138,.16)':'rgba(255,255,255,.02)';g.fillRect(xC,T,L+pw-xC,ph);
@@ -443,17 +447,17 @@ G.spark=function(){
   const st=hi-lo>8?2:1;for(let v=lo;v<=hi;v+=st){const y=Math.round(Y(v))+.5;g.beginPath();g.moveTo(L,y);g.lineTo(L+pw,y);g.stroke();g.fillText(v,L-4,y);}
   g.strokeStyle='#33405c';g.strokeRect(L+.5,T+.5,pw,ph);
   [xO,xC].forEach(x=>{g.strokeStyle='#3b4a6b';g.beginPath();g.moveTo(Math.round(x)+.5,T);g.lineTo(Math.round(x)+.5,T+ph);g.stroke();});
-  for(const x of [xA,X(nA+25),X(nA+50),xF]){g.setLineDash([2,3]);g.strokeStyle='#2c3a55';g.beginPath();g.moveTo(Math.round(x)+.5,T);g.lineTo(Math.round(x)+.5,T+ph);g.stroke();g.setLineDash([]);}
-  const nw=W<420;g.textAlign='center';g.fillStyle='#8fb4ff';g.fillText(nw?'① AI 탐색':'① AI 탐색 — 물리 AI | 미분 (출발점 3 개)',(L+xO)/2,T+ph+9);g.fillStyle=G.stage>=2?'#c38bff':'#7f8aa3';g.fillText(nw?'② CAD':'② 제조 CAD — 1 mm | 0.5 mm',(xO+xC)/2,T+ph+9);g.fillStyle=G.stage>=3?'#5fd3a6':'#7f8aa3';g.fillText('③',(xC+L+pw)/2,T+ph+9);
-  if(P0){g.setLineDash([5,4]);g.strokeStyle='rgba(255,192,77,.85)';[['skin',P0.skin],['tmax',P0.tmax]].forEach(([k,v])=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(L+pw,Y(v));g.stroke();});g.setLineDash([]);
+  for(const x of [xA,...Array.from({length:Math.max(0,nO/25-1)},(_,i)=>X(nA+25*(i+1))),xF]){g.setLineDash([2,3]);g.strokeStyle='#2c3a55';g.beginPath();g.moveTo(Math.round(x)+.5,T);g.lineTo(Math.round(x)+.5,T+ph);g.stroke();g.setLineDash([]);}
+  const nw=W<420;g.textAlign='center';g.fillStyle='#8fb4ff';g.fillText(nw?'① AI 탐색':`① AI 탐색 — 물리 AI | 미분 (출발점 ${G.nSt||3}개)`,(L+xO)/2,T+ph+9);g.fillStyle=G.stage>=2?'#c38bff':'#7f8aa3';g.fillText(nw?'② CAD':'② 제조 CAD — 1 mm | 0.5 mm',(xO+xC)/2,T+ph+9);g.fillStyle=G.stage>=3?'#5fd3a6':'#7f8aa3';g.fillText('③',(xC+L+pw)/2,T+ph+9);
+  if(P0){g.setLineDash([5,4]);g.strokeStyle='rgba(255,192,77,.85)';[['skin',P0.skin],['tmax',P0.tmax],...(P0.side_out!=null?[['side',P0.side_out]]:[])].forEach(([k,v])=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(L+pw,Y(v));g.stroke();});g.setLineDash([]);
     g.textAlign='left';g.fillStyle='#ffc04d';g.fillText(`특허 ${P0.tmax.toFixed(1)}`,L+3,Y(P0.tmax)-8);g.fillText(`특허 ${P0.skin.toFixed(1)}`,L+3,Y(P0.skin)-8);}
   const line=(k,col)=>{let last=null;g.strokeStyle=col;g.lineWidth=2;g.beginPath();
-    H.forEach((h,i)=>{const x=X(h.x),y=Y(h[k]);if(!last||h.start!==last.start&&h.st===2&&last.st===2)g.moveTo(x,y);else g.lineTo(x,y);last=h;});g.stroke();
-    const q=H[H.length-1];if(q){g.fillStyle=col;g.beginPath();g.arc(X(q.x),Y(q[k]),3,0,7);g.fill();
-      g.font='700 '+(FS+1)+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.textAlign='right';g.fillText(`${q[k].toFixed(1)} °C`,Math.max(L+60,X(q.x)-6),Y(q[k])+(k==='skin'?12:-12));g.font=FS+'px "Malgun Gothic","Noto Sans KR",sans-serif';}};
-  line('tmax','#ff6b78');line('skin','#2bd197');
+    H.forEach((h,i)=>{if(h[k]==null){last=null;return;}const x=X(h.x),y=Y(h[k]);if(!last||h.start!==last.start&&h.st===2&&last.st===2)g.moveTo(x,y);else g.lineTo(x,y);last=h;});g.stroke();
+    const q=H[H.length-1];if(q&&q[k]!=null){g.fillStyle=col;g.beginPath();g.arc(X(q.x),Y(q[k]),3,0,7);g.fill();
+      g.font='700 '+(FS+1)+'px "Malgun Gothic","Noto Sans KR",sans-serif';g.textAlign='right';g.fillText(`${q[k].toFixed(1)} °C`,Math.max(L+60,X(q.x)-6),Y(q[k])+(k==='tmax'?-12:12));g.font=FS+'px "Malgun Gothic","Noto Sans KR",sans-serif';}};
+  line('tmax','#ff6b78');line('skin','#2bd197');if(H.some(h=>h.side!=null))line('side','#6fb7ff');
   const fi=G.R&&G.R.fine;if(fi){g.fillStyle='#5fd3a6';g.textAlign='center';g.font='700 12px "Malgun Gothic","Noto Sans KR",sans-serif';const ob=G.R.cad||fi.opt;g.textAlign='right';g.fillText(`−${(fi.patent.skin-ob.skin).toFixed(1)} °C`,L+pw-4,T+12);}
-  const lg=$('#optLg');if(lg)lg.innerHTML='<span><i style="background:#2bd197"></i>머리 쪽 면 최고</span><span><i style="background:#ff6b78"></i>기기 최고 (프로세서)</span><span><i style="background:#ffc04d"></i>특허 구조</span>';
+  const lg=$('#optLg');if(lg)lg.innerHTML='<span><i style="background:#2bd197"></i>머리 쪽 면 최고</span><span><i style="background:#ff6b78"></i>기기 최고 (프로세서)</span><span><i style="background:#6fb7ff"></i>바깥 옆면</span><span><i style="background:#ffc04d"></i>특허 구조</span>';
   return true;
 };
 
