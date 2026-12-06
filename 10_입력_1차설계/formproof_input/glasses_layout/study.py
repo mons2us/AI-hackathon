@@ -153,6 +153,9 @@ def _balance(M, lay, rho, t):
 
 def _run(on_event, iters, fine, params, initial):
     t0 = time.time()
+    EV = []; _emit = on_event
+    def on_event(e):                                         # 사건을 모아 둠 (② 제조 CAD 단계가 앞 사건을 읽음)
+        EV.append(e); _emit(e)
     on_event(dict(kind='stage', stage='3d', note='특허 도면 비율로 만든 3D 형상을 격자로 나누는 중 (1 mm)'))
     M = MD.Model(1.0); pb = OP.Problem(M)
     on_event(dict(kind='stage', stage='3d', note=f'격자 {M.n:,} 칸 · 방열 시트 후보 면 {len(M.wcell):,} 칸 · 머리 쪽 면 {len(M.contact_cells):,} 칸'))
@@ -218,7 +221,7 @@ def _run(on_event, iters, fine, params, initial):
     data = list(data)
     def on_round(rec):
         on_event(dict(kind='al_round', **{k_: v_ for k_, v_ in rec.items() if k_ != 'test'}, mae=rec['test']['mae'], r2=rec['test']['r2']))
-    Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=8, q=4, on_round=on_round, t_side=OP.T_SIDE)
+    Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=16, q=4, on_round=on_round, t_side=OP.T_SIDE)
     Fp = np.array([[d['y']['skin'], d['y']['tmax']] for d in Fd])
     on_event(dict(kind='pareto', front=[dict(skin=round(d['y']['skin'], 2), tmax=round(d['y']['tmax'], 2), mass=round(d['y']['mass'], 2), batt=round(d['y']['batt'], 2),
                                              al=d.get('al'), x={k_: round(v_, 3) for k_, v_ in d['x'].items()}) for d in Fd]))
@@ -252,22 +255,18 @@ def _run(on_event, iters, fine, params, initial):
     shape, swap, opt_lay, M2 = win['shape'], win['swap'], win['lay'], win['M']
     rho_c = (win['rho'] > 0.5).astype(float)
     out['opt_coarse'] = dict(start=win['start'], **win['res'])
-    # ⑥-1 0.5 mm 격자에서 adjoint 다듬기 (같은 형상 · 위치, 시트만)
-    on_event(dict(kind='stage', stage='fine', note='0.5 mm 격자 (약 50만 칸) 에서 시트 모양 다듬기 — adjoint'))
+    # ② 제조 CAD → ③ 정밀 검증 (cad.stage): 0.5 mm 장면을 보내고, 1 mm 자유 형상은 출발점으로만 씀 (자유 형상 0.5 mm 다듬기 없음)
     GM.set_shape(shape); Mf2 = MD.Model(0.5, swap=swap)
     on_event(dict(kind='scene', **scene_assets(Mf2), shape={k_: round(v_, 3) for k_, v_ in shape.items()}, swap=swap, fine=True))
-    from scipy.spatial import cKDTree
-    Pc = np.stack([M2.Xo[M2.wcell], M2.Yo[M2.wcell], M2.Zo[M2.wcell]], 1); Pf = np.stack([Mf2.Xo[Mf2.wcell], Mf2.Yo[Mf2.wcell], Mf2.Zo[Mf2.wcell]], 1)
-    _, jj = cKDTree(Pc).query(Pf); x0f = np.clip(win['rho'][jj], 0.02, 0.98)
-    def onff(rec, rho, S2):
-        frame('fine', dict(rec, fine=True), rho, S2, opt_lay, swap)
-    Rf = OP.run(Mf2, iters=20, on_frame=onff, log=None, lay0=opt_lay, x0=x0f, move_every=0, beta0=8.0, lr=0.03)
-    rho_f = (Rf['rho'] > 0.5).astype(float)
-    vopt, Sf = OP.verify(Mf2, opt_lay, rho_f)
-    vtr, _ = OP.verify(Mf2, opt_lay, OP.transfer(M2, rho_c, Mf2))           # 다듬기 전 (1 mm 결과를 옮긴 것)
-    frame('final', dict(label='최적 (형상 + 배치 + 0/1 시트, 0.5 mm)', **{k_: vopt[k_] for k_ in ('skin', 'batt', 'cpu', 'tmax')}, t_um=vopt['t_um']), rho_f, Sf, opt_lay, swap)
+    vtr, _ = OP.verify(Mf2, opt_lay, OP.transfer(M2, rho_c, Mf2))           # 1 mm 자유 형상을 0.5 mm 로 옮겨 판정 (참고)
+    vopt = vtr; rho_f = OP.transfer(M2, rho_c, Mf2)
     out['opt_binary'] = dict(**vopt); out['opt_transfer'] = vtr
     out['opt'] = dict(lay=opt_lay, shape=shape, swap=swap, mass=win['mass'], start=win['start'], **{k_: vopt[k_] for k_ in ('skin', 'batt', 'cpu', 'tmax', 't_um')})
+    from . import cad as CD
+    _TCsave = _TC[0]
+    CD.stage(EV, out, emit=on_event)
+    _TC[0] = _TCsave
+    GM.set_shape(shape)
     sd = np.sign(Mf2.Xo[Mf2.wcell]); dpw = Mf2.dp[Mf2.occ][Mf2.wcell]; on = rho_f > 0.5
     out['sheet_where'] = [dict(side='왼쪽' if s_ < 0 else '오른쪽', face=nm, cells=int((on & (sd == s_) & mm).sum()))
                           for s_ in (-1, 1) for nm, mm in (('머리 쪽 벽', dpw < -1.5), ('바깥 벽', dpw > 1.5), ('위 · 아래 벽', np.abs(dpw) <= 1.5))]
