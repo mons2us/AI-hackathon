@@ -90,11 +90,24 @@ def make(memo, assets, out):
             V, F = _mesh(d); m = trimesh.Trimesh(V.astype(np.float64), F.astype(np.int64), process=False)
             sec = m.section(plane_origin=[0, 0, zc], plane_normal=[0, 0, 1])
             return [] if sec is None else [q for q in sec.discrete if len(q) > 2]
-        for q in cut(S['frame']):
-            if q[:, 0].mean() < -50 and q[:, 1].min() < 96: ax.plot(q[:, 0], q[:, 1], '-', color='#2b2f36', lw=1.0)
+        H = [q for q in cut(S['frame']) if q[:, 0].mean() < -50 and q[:, 1].min() < 96]
+        # 안쪽 벽선: 같은 형상의 부품 칸(빈 공간) 곡면을 같은 높이에서 자름 → 바깥 선과 사이가 하우징 벽
+        from . import geom as GM
+        GM.set_shape(S['shape']); cm = GM.cavity_mesh(0.4); GM.set_shape()
+        sec = cm.section(plane_origin=[0, 0, zc], plane_normal=[0, 0, 1])
+        C = [] if sec is None else [q for q in sec.discrete if len(q) > 2 and q[:, 0].mean() < -50 and q[:, 1].min() < 96]
+        from matplotlib.path import Path as MPath
+        for q in H:
+            pth = np.vstack([q[:, :2]] + [c[::-1, :2] for c in C]); codes = []
+            for k in [q] + C: codes += [MPath.MOVETO] + [MPath.LINETO]*(len(k) - 2) + [MPath.CLOSEPOLY]
+            from matplotlib.patches import PathPatch
+            ax.add_patch(PathPatch(MPath(pth, codes), fc='#d9dde3', ec='none', zorder=1))
+            ax.plot(q[:, 0], q[:, 1], '-', color='#2b2f36', lw=1.0, zorder=2)
+        for c in C: ax.plot(c[:, 0], c[:, 1], '-', color='#2b2f36', lw=0.8, zorder=2)
         w = _f32(S['wall']).reshape(-1, 3); r = _u8(S['rho'])[:len(w)] > 127
         cu = w[r & (np.abs(w[:, 2] - zc) <= 0.6) & (w[:, 0] < -50) & (w[:, 1] < 95)]
-        ax.scatter(cu[:, 0], cu[:, 1], s=7, color='#e08a3c', label='구리 시트 (단면 위치)', zorder=2, marker='s', lw=0)
+        ax.scatter(cu[:, 0], cu[:, 1], s=7, color='#e08a3c', label='구리 시트 (단면 위치)', zorder=4, marker='s', lw=0)
+        ax.fill([], [], fc='#d9dde3', label='하우징 벽 (단면)')
         lab = []
         for p in S['moving'] or []:
             qs = cut(p)
