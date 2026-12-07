@@ -38,7 +38,7 @@ with sync_playwright() as p:
     logs = []
     page.on("console", lambda m: logs.append(f"{m.type}: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: logs.append(f"PAGEERROR: {e}"))
-    page.goto(URL)
+    page.goto(URL.rstrip("/") + "/?tab=demo")          # 처음 탭은 [영상] (12-03 추가) → 실시간 데모로 바로
     page.wait_for_timeout(1500)
     no_scroll(page)
     assert page.locator("#prodSeg").count() == 0 and page.is_visible("header .brand-r"), "제품 버튼이 남았거나 로고가 없음"
@@ -158,7 +158,7 @@ with sync_playwright() as p:
     assert sorted(T["targets"]) == ["Tmax", "f1"] and "opt_final.stl" in z.namelist() and "spec.json" in z.namelist(), T
     print("최적화 입력 묶음: 대상", T["targets"], "| 파일", len(z.namelist()), "개")
     # 영상 모드: 예시 목록 숨김, '2' 키 → 말을 치고 스케치를 그려 감 → 같은 TV01 로
-    page.goto(URL.rstrip("/") + "/?video=1"); page.wait_for_timeout(1500)
+    page.goto(URL.rstrip("/") + "/?video=1&tab=demo"); page.wait_for_timeout(1500)
     assert page.is_hidden("#example")
     t = time.time()
     page.keyboard.press("2"); page.wait_for_timeout(500)
