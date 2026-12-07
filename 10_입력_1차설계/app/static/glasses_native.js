@@ -208,9 +208,9 @@ function rowsFrom(r,src,base,params,massv,bal,bal0){
     {key:'side',label:'바깥 옆면 최고 온도 (손에 닿는 다리 겉면)',value:r.side_out!=null?+r.side_out.toFixed(1):null,unit:'°C',op:'<=',limit:params.t_side??null,source:'설계 사양: 특허 구조 수준(약 37 °C)보다 뜨거워지지 않게 (가정) — 머리 쪽 열을 바깥으로 떠넘기지 않도록'},
     {key:'batt',label:'배터리 60 온도',value:+r.batt.toFixed(1),unit:'°C',op:'<=',limit:params.t_batt,source:'설계 사양: 리튬 폴리머 사용 온도 (가정)'},
     {key:'mass',label:'무게 (특허 + 한도)',value:massv,unit:'g',op:'<=',limit:mm,source:`설계 사양: 특허 ${G.massPat} g + ${params.mass_add} g`},
-    ...(bal?[{key:'nose',label:'코받침 하중 (착용 균형)',value:bal.nose,unit:'g',op:'<=',limit:(bal0||bal).nose,ref:true,
+    ...(bal?[{key:'nose',label:'무게 배분 — 코받침 하중',value:bal.nose,unit:'g',op:'<=',limit:(bal0||bal).nose,ref:true,
       tag:bal0&&Math.abs(bal.nose-bal0.nose)>=0.05?`${bal.nose>bal0.nose?'+':''}${(bal.nose-bal0.nose).toFixed(1)} g`:'기준',
-      sub:`무게의 ${bal.nose_pct}% · 귀 왼쪽 ${bal.ear_l} g · 오른쪽 ${bal.ear_r} g`,
+      sub:`코 ${bal.nose_pct}% · 귀 왼쪽 ${bal.ear_l} g · 오른쪽 ${bal.ear_r} g${bal0?` (특허 ${bal0.nose_pct}% · ${bal0.ear_l} · ${bal0.ear_r} g)`:''} — 정역학 계산, 착용감 측정 아님`,
       source:'무게 중심에서 계산한 코받침 · 양쪽 귀 하중 (받침 위치: 코받침 패드 · 마네킹 귀 맨 위, 가정) — 낮을수록 코가 편함'}]:[])];
   // 머리 쪽 면 · 기기 최고 = 최소화 목표 (합격선 없음): 특허 구조와 비교만 표시. 판정(충족 개수)은 배터리 · 무게만
   return R.filter(m=>m.value!=null&&m.limit!=null).map(m=>{const obj=m.key==='skin'||m.key==='tmax',d=m.value-m.limit;

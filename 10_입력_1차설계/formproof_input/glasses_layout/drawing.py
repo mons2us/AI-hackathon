@@ -147,7 +147,7 @@ def make(memo, assets, out):
             ('배터리 60', f'{pr["batt"]:.1f} °C', f'{orr["batt"]:.1f} °C'),
             ('무게', f'{P["mass"]} g', f'{O["mass"]} g'),
             *([('부품 사이 최소 틈 (≥ 0.3)', f'{mf["patent"]["gap"]:.2f} mm', f'{mf["opt"]["gap"]:.2f} mm · 간섭 없음' if mf['opt']['ok'] else f'{mf["opt"]["gap"]:.2f} mm · 간섭')] if (mf := res.get('mfg')) else []),
-            *([('코받침 하중 (좌 · 우 귀)', f'{bl["patent"]["nose"]} g ({bl["patent"]["ear_l"]} · {bl["patent"]["ear_r"]})', f'{bl["opt"]["nose"]} g ({bl["opt"]["ear_l"]} · {bl["opt"]["ear_r"]})')] if (bl := res.get('balance')) else [])]
+            *([('무게 배분: 코받침 (좌 · 우 귀)', f'{bl["patent"]["nose"]} g ({bl["patent"]["ear_l"]} · {bl["patent"]["ear_r"]})', f'{bl["opt"]["nose"]} g ({bl["opt"]["ear_l"]} · {bl["opt"]["ear_r"]})')] if (bl := res.get('balance')) else [])]
     tb = ax.table(cellText=[r for r in rows], bbox=[0, 0, 1, 1], cellLoc='left', colWidths=[0.28, 0.36, 0.36])   # 행 수와 상관없이 칸 안에 (아래 펼친 그림과 겹치지 않게)
     tb.auto_set_font_size(False); tb.set_fontsize(7.6)
     for (i, j), c in tb.get_celld().items():
