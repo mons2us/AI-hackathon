@@ -60,7 +60,15 @@ function paintTemp(sc,g,T){
   const col=g.attributes.color.array,n=sc.vi.length;let tv=new Float32Array(n);
   if(T){for(let i=0;i<n;i++)tv[i]=T[sc.vi[i]]/255;tv=smooth(tv,sc.fadj,3);}
   for(let i=0;i<n;i++){const c=T?turbo(tv[i]):[0.55,0.58,0.62];col[3*i]=c[0];col[3*i+1]=c[1];col[3*i+2]=c[2];}
-  g.attributes.color.needsUpdate=true;
+  g.attributes.color.needsUpdate=true;return T?tv:null;
+}
+// 그림에 칠한 값(다듬은 뒤)으로 왼쪽 다리 면의 최고 온도 — 창의 숫자가 그 창의 색과 같게
+// out = 바깥 옆면 (법선이 바깥 −x), in = 얼굴 쪽 면 (법선이 머리 +x). 왼쪽 다리 앞 하우징 · 목 (x < −45, 12 < y < 88 = 창에 보이는 구간)
+function faceMax(g,tv){
+  if(!tv)return {out:null,in:null};
+  const P=g.attributes.position.array,N=g.attributes.normal.array;let o=-1,i=-1;
+  for(let k=0;k<tv.length;k++){if(P[3*k]>=-45||P[3*k+1]<=12||P[3*k+1]>=88)continue;const nx=N[3*k];if(nx<-0.6&&tv[k]>o)o=tv[k];else if(nx>0.6&&tv[k]>i)i=tv[k];}
+  const C=v=>v<0?null:T_LO+(T_HI-T_LO)*v;return {out:C(o),in:C(i)};
 }
 function paintRho(sc,sg,r){
   const a=sg.attributes.rho.array,n=a.length;let v=new Float32Array(n);
@@ -96,7 +104,7 @@ function setMoving(list){
 // 프레임 하나 보여 주기 (온도 · 시트 · 부품 · 부품 온도)
 function show(fr){
   setScene(fr.sc||0);const sc=G.SC[fr.sc||0];
-  paintRho(sc,sc.sheet,fr.rho?u8(fr.rho):null);if(fr.T||!G.hasT)paintTemp(sc,sc.geo,fr.T?u8(fr.T):null);
+  paintRho(sc,sc.sheet,fr.rho?u8(fr.rho):null);if(fr.T||!G.hasT)G.fmax=faceMax(sc.geo,paintTemp(sc,sc.geo,fr.T?u8(fr.T):null));
   if(fr.parts)setMoving(fr.parts);else if(fr._parts&&!G.moving.length)setMoving(fr._parts);
   G.rec=fr.rec;G.frNow=fr;heatMain();
 }
@@ -122,19 +130,19 @@ G.heatMain=heatMain;
 // 비교용 스냅샷: 형상 · 온도 · 시트 · 부품을 따로 복사해 둠 (분포 창을 그릴 때 바꿔 끼움)
 function snapshot(fr){
   const sc=G.SC[fr.sc||0],g=sc.geo.clone(),sg=sc.sheet.clone();
-  paintTemp(sc,g,fr.T?u8(fr.T):null);paintRho(sc,sg,fr.rho?u8(fr.rho):null);
-  return {geo:g,sheet:sg,statics:sc.statics,moving:movingMeshes(fr.parts||fr._parts),rec:fr.rec};
+  const fm=faceMax(g,paintTemp(sc,g,fr.T?u8(fr.T):null));paintRho(sc,sg,fr.rho?u8(fr.rho):null);
+  return {geo:g,sheet:sg,statics:sc.statics,moving:movingMeshes(fr.parts||fr._parts),rec:fr.rec,fmax:fm};
 }
 
 /* ---------- 카메라 */
 let camIn=null;
-function innerCam(el,top){          // 머리 쪽(안쪽)에서 왼쪽 다리 앞 하우징 (프로세서 · 배터리 · 기판)을 봄 — 창 비율에 맞춰 하우징이 꽉 차게
+function innerCam(el,top,out){   // out: 같은 다리를 바깥(−x)에서          // 머리 쪽(안쪽)에서 왼쪽 다리 앞 하우징 (프로세서 · 배터리 · 기판)을 봄 — 창 비율에 맞춰 하우징이 꽉 차게
   if(!camIn){camIn=new THREE.PerspectiveCamera(30,1.4,30,2000);camIn.up.set(0,0,1);}
   const yc=40,d=120,as=el?Math.max(el.clientWidth,1)/Math.max(el.clientHeight,1):1.4;
   const fh=2*Math.atan(48/(d*as))*180/Math.PI,fv=2*Math.atan(22/d)*180/Math.PI,e=top?0.62:0.26;   // top: 위쪽 안에서 내려다봄 (내부 부품)
   // 메인 창을 돌리거나 확대하면 같은 만큼 돌고 확대 (기준 = 지금 보기 버튼의 처음 시점)
   const tg=new THREE.Vector3(-72,yc,1),sp=v=>new THREE.Spherical().setFromCartesianCoords(v.x,v.z,v.y);
-  const sb=sp(new THREE.Vector3(Math.sqrt(1-e*e),0,e));let k=1;
+  const sb=sp(new THREE.Vector3((out?-1:1)*Math.sqrt(1-e*e),0,e));let k=1;
   const f=V3.fit&&V3.fit[V3.kind||'full'];
   if(f){const s0=sp(f.pos.clone().sub(f.target)),s1=sp(V3.cam.position.clone().sub(V3.ctl.target));
     sb.theta+=s1.theta-s0.theta;sb.phi=Math.min(Math.PI-0.05,Math.max(0.05,sb.phi+s1.phi-s0.phi));k=Math.min(2.5,Math.max(0.35,s1.radius/s0.radius));}
@@ -151,7 +159,7 @@ function fitView(){
 }
 
 /* ---------- 분포 창 3개 (renderAll 이 부름) */
-const SMALL_T=['전체 온도','머리 쪽 면 온도 (확대 · 안쪽에서)','내부 온도 · 부품 · 구리 시트'];
+const SMALL_T=['바깥 옆면 온도 (왼쪽 다리 · 바깥에서)','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)','내부 온도 · 부품 · 구리 시트 (왼쪽 다리)'];
 function vis(o,v){if(o)o.visible=v;}
 function drawSmall(cam2){
   const st=G.cmpState||null;
@@ -159,7 +167,7 @@ function drawSmall(cam2){
   const mat0=V3.mount.material;
   // ① 전체 온도: 하우징만, 메인과 같은 방향
   vis(G.head,false);vis(G.lens,false);vis(G.pGrp,false);vis(G.sheet,false);
-  V3.mount.material=G.hasT?M_.temp:M_.gray;drawInto($('#vS0'),cam2);
+  V3.mount.material=G.hasT?M_.temp:M_.gray;drawInto($('#vS0'),innerCam($('#vS0'),false,true));
   // ② 머리 쪽 면 (확대): 안쪽에서 왼쪽 다리
   drawInto($('#vS1'),innerCam($('#vS1')));
   // ③ 내부: 하우징 = 반투명 온도 히트맵(프레임마다 바뀜), 부품은 그 부품 온도 색, 구리 시트 = 구리색(설계 변수) — 히트맵 위에서 시트 · 부품이 바뀌는 것이 보이게 (2026-12-07)
@@ -173,11 +181,11 @@ function drawSmall(cam2){
 function legends(){
   heatMain();
   const r=G.rec||{};
-  const so=r.side_out!=null;                      // 겉면 창: 보이는 바깥 옆면 최고 (없으면 기기 최고 — 내부 프로세서라고 밝힘)
-  const L=[['side',so?r.side_out:(r.tmax??r.cpu)],['skin',r.skin],['tmax',r.tmax??r.cpu]];
+  const fm=G.fmax||{};                             // ① · ② 숫자 = 그 창에 칠한 색의 최고 (보이는 면), ③ = 프로세서 (부품 색)
+  const L=[['out',fm.out],['in',fm.in],['tmax',r.tmax??r.cpu]];
   ['#vS0','#vS1','#vS2'].forEach((sel,i)=>{const el=$(sel);el.hidden=false;el.querySelector('.lab').textContent=SMALL_T[i];
     const lg=el.querySelector('.leg');if(!G.hasT){lg.hidden=true;return;}lg.hidden=false;
-    const lab=i===1?'머리 쪽 최고':i===2?'프로세서':so?'바깥 옆면 최고':'기기 최고 (내부)';
+    const lab=i===1?'이 면 최고':i===2?'프로세서':'이 면 최고';
     lg.innerHTML=`<div class="ends"><span>${T_LO} °C</span><span>${lab} <b>${fmt1(L[i][1])} °C</b></span><span>${T_HI} °C</span></div><div class="bar"></div>`;});
 }
 
@@ -442,14 +450,14 @@ async function finish(res){
 }
 
 /* ---------- 초기 비교: 2 칸 (특허 · 최적) × 3 줄 (겉면 온도 · 머리 쪽 면 · 내부), 같은 색 척도 */
-const CMP_G=[['out','겉면 온도'],['in','머리 쪽 면 온도 (안쪽에서)'],['part','내부 부품 · 구리 시트']];
+const CMP_G=[['out','바깥 옆면 온도 (왼쪽 다리 · 바깥에서)'],['in','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)'],['part','내부 부품 · 구리 시트 (왼쪽 다리 · 위 안쪽에서)']];
 function cmpGls(on){
   const C=V3.cmp;C.on=on;$('#vCmp').classList.toggle('on',on);
   const ov=$('#cmpOv');ov.hidden=!on;$('#ovl3d').hidden=on;
-  if(on){const a=G.snapA.rec,b=G.snapB.rec,tx=(r,k)=>k==='in'?`머리 쪽 최고 <b>${fmt1(r.skin)} °C</b>`:k==='part'?`프로세서 <b>${fmt1(r.tmax??r.cpu)} °C</b>`:r.side_out!=null?`바깥 옆면 최고 <b>${fmt1(r.side_out)} °C</b>`:`기기 최고 (내부) <b>${fmt1(r.tmax??r.cpu)} °C</b>`;
+  if(on){const a=G.snapA,b=G.snapB,tx=(S,k)=>{const r=S.rec,fm=S.fmax||{};return k==='part'?`프로세서 <b>${fmt1(r.tmax??r.cpu)} °C</b>`:`이 면 최고 <b>${fmt1(fm[k])} °C</b>`;};
     const cell=(k,t,w)=>`<div class="cc" data-k="${k}" data-w="${w}"><span class="lab">${t}</span><div class="leg"><div class="ends"><span>${T_LO} °C</span><span>${tx(w==='a'?a:b,k)}</span><span>${T_HI} °C</span></div><div class="bar"></div></div></div>`;
     ov.innerHTML=`<div class="ch">특허 구조 (초기 설계)<small>${C.mA} g</small></div><div class="ch b">최적 설계<small>${C.mB} g</small></div>`+CMP_G.map(([k,t])=>cell(k,t,'a')+cell(k,t,'b')).join('');
-    guide('특허 구조 ↔ 최적 설계','같은 조건 · 같은 색 척도 (25 ~ 50 °C). 수치 = 0.5 mm 정밀 계산, 색 = 특허 1 mm · 최적 0.5 mm 계산');
+    guide('특허 구조 ↔ 최적 설계','같은 카메라 · 같은 색 척도 (25 ~ 50 °C) · 세 줄 모두 왼쪽 다리. 창 숫자 = 그 창에 보이는 면의 최고 (색과 같은 값) · 오른쪽 성능 표 = 0.5 mm 정밀 계산 지표');
   }else guide('4 물리 최적화 완료','초기 비교를 끄면 최적 설계 화면');
   heatMain();
 }
@@ -464,9 +472,7 @@ function cmpDraw(){
     while(G.pGrp.children.length)G.pGrp.remove(G.pGrp.children[0]);
     const ps=[...s.statics,...s.moving];ps.forEach(m=>G.pGrp.add(m));
     let c;
-    if(k==='out'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);
-      const d=cam.position.distanceTo(V3.ctl.target),fwd=new THREE.Vector3(0,0,-1).applyQuaternion(cam.quaternion);
-      camC.quaternion.copy(cam.quaternion);camC.position.copy(mc).addScaledVector(fwd,-Math.max(d,260));camC.fov=cam.fov*0.9;c=camC;}
+    if(k==='out'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);c=innerCam(el,false,true);}
     else if(k==='in'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);c=innerCam(el);}
     else{V3.mount.material=M_.ghost;vis(G.pGrp,true);vis(G.sheet,true);G.sheet.material=M_.cuT;const r=s.rec;
       ps.forEach(m=>{m.userData.m0=m.material;const kk=PT_T[m.userData.key];m.material=kk&&r[kk]!=null?tempMat(r[kk]):M_.gray;});c=innerCam(el,true);}
