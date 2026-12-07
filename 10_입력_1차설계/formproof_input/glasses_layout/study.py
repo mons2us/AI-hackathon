@@ -73,6 +73,32 @@ def moving_parts(lay, swap=False):
     P = PT.placed(lay, swap=swap)
     return [dict(name=n, ko=P[n]['ko'], color=P[n]['color'], **_mesh_dict(PT.part_mesh(P[n]))) for n in ('board', 'cpu', 'cell60', 'board64')]
 
+def al_shape(rnd, pick):
+    """① 물리 AI 라운드의 가장 좋은 후보 (실제 3D 열계산한 것) 를 화면에 그릴 자료: 그 형상의 하우징 메시 · 온도 · 부품.
+    값(rec)은 그 후보의 실제 계산값 (표준 구리 시트, 1 mm) — 탐색 중에도 형상 · 성능이 라운드마다 바뀌는 것을 보여 줌."""
+    from scipy.spatial import cKDTree
+    from pypardiso import spsolve
+    from . import ai as AI
+    x = pick['x']; sh = {k_: x[k_] for k_ in AI.SHP if k_ in x}; sw = bool(round(x.get('swap', 0)))
+    GM.set_shape(sh); lay = AI.place(x)
+    M = MD.Model(1.0, swap=sw); k, q, own = M.materials(lay)
+    r = AI.sheet_std(M); t = OP.CU_G/(r.sum()*M.h**2*MD.CU_DENS)
+    T = MD.T_AMB + spsolve(M.assemble(k, M.sheet_g(r, t, OP.P_SIMP), own), M.rhs(q))
+    frame = _decimate(GM.frame_mesh(0.5), 24000)
+    shell = np.where(M.kind[M.occ] != 2)[0]
+    _, j = cKDTree(np.stack([M.Xo[shell], M.Yo[shell], M.Zo[shell]], 1)).query(frame.vertices)
+    tc = np.unique(shell[j]); Tq = np.clip((T[tc] - T_LO)/(T_HI - T_LO)*255, 0, 255).astype(np.uint8)
+    rl = pick['real']
+    rec = dict(skin=rl['skin'], tmax=rl['tmax'], cpu=rl['tmax'], batt=rl['batt'], side_out=rl.get('side'), mass=rl['mass'],
+               outer=float(T[M.outer_cells].max()), proj=float(T[own == 'proj'].max()) if (own == 'proj').any() else None)
+    return dict(kind='al_shape', round=rnd, frame=_mesh_dict(frame), frame_vi=_b64(np.searchsorted(tc, shell[j]).astype(np.uint32)), T=_b64(Tq),
+                parts=[p_ for p_ in static_parts() if not p_['name'].startswith('wg')], mparts=moving_parts(lay, sw),   # 도파로(wg)는 화면이 안 그림 shape={k_: round(v_, 3) for k_, v_ in sh.items()}, swap=sw,
+                lay={k_: round(v_, 1) for k_, v_ in lay.items()}, rec={k_: (round(float(v_), 2) if v_ is not None else None) for k_, v_ in rec.items()})
+
+def best_pick(picks):
+    ok = [p_ for p_ in picks if p_.get('ok')]
+    return min(ok, key=lambda p_: p_['real']['skin'] + 0.5*p_['real']['tmax']) if ok else None
+
 def build_assets(M):
     os.makedirs(os.path.dirname(ASSET), exist_ok=True)
     head = _decimate(HD.head_mesh(), 36000)
@@ -228,6 +254,9 @@ def _run(on_event, iters, fine, params, initial):
     data = list(data)
     def on_round(rec):
         on_event(dict(kind='al_round', **{k_: v_ for k_, v_ in rec.items() if k_ != 'test'}, mae=rec['test']['mae'], r2=rec['test']['r2']))
+        bp = best_pick(rec['picks'])
+        if bp is not None:                                   # 이번 라운드 가장 좋은 후보의 형상 · 온도를 화면으로
+            on_event(al_shape(rec['round'], bp))
     Fd, al_hist = AI.active_learning(data, mass_max, OP.T_BATT, ref, rounds=16, q=4, on_round=on_round, t_side=OP.T_SIDE)
     Fp = np.array([[d['y']['skin'], d['y']['tmax']] for d in Fd])
     on_event(dict(kind='pareto', front=[dict(skin=round(d['y']['skin'], 2), tmax=round(d['y']['tmax'], 2), mass=round(d['y']['mass'], 2), batt=round(d['y']['batt'], 2),

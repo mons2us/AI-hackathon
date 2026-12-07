@@ -518,7 +518,8 @@ class Handler(BaseHTTPRequestHandler):
                     J.update(stage="저장된 계산 재생", ts=time.time())
                     for e in M["events"]:
                         J["frames"].append(e)
-                        time.sleep(0.05 if e.get("tag") == "patent_sweep" else 0.18 if e.get("kind") == "frame" else 0.6)
+                        quick = e.get("tag") == "patent_sweep" or (e.get("kind") == "stage" and str(e.get("note", "")).startswith("학습 데이터 계산"))
+                        time.sleep(0.05 if quick else 0.18 if e.get("kind") == "frame" else 1.2 if e.get("kind") == "al_shape" else 0.6)   # 라운드 후보 형상은 조금 오래 보여 줌
                     J.update(rep=dict(result=M["result"], mode="replay", saved=M.get("saved")), done=True)
                     return
                 with LOCK:

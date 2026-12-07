@@ -315,7 +315,7 @@ const H=[];          // 그래프 점 {x, skin, tmax, st}
 function aiPanel(){let el=$('#gAI');if(!el){el=document.createElement('div');el.id='gAI';el.className='candp';$('#vMain').appendChild(el);}return el;}
 G.optimize=async function(){
   if(S.opt||!G.res0)return;
-  S.opt=S.optLast={gls:true,hist:[]};updateOpt();updateActs();H.length=0;G.alN=16;G.front=null;G.lastMass=null;G.scByStart={};G.nSt=0;G.stage=1;G.aiRounds=[];G.nAdj=0;G.nC=0;G.nC2=0;
+  S.opt=S.optLast={gls:true,hist:[]};updateOpt();updateActs();H.length=0;G.alN=16;G.front=null;G.lastMass=null;G.scByStart={};G.nSt=0;G.stage=1;G.aiRounds=[];G.alSc=null;if(G.patLine){V3.scene.remove(G.patLine);G.patLine=null;}G.nAdj=0;G.nC=0;G.nC2=0;
   const box=$('#optInfo');box.hidden=false;box.classList.remove('ok','bad');$('#optRp').hidden=true;$('#optBar').style.width='0';
   $('#stp1').textContent='① AI 탐색';$('#stpR').hidden=false;$('#stpR').textContent='② 제조 CAD';$('#stp2').textContent='③ 정밀 검증';optStage(1);
   $('#optPhase').hidden=false;$('#optPhase').textContent='① AI 탐색 ·';$('#optText').textContent='준비 중';
@@ -330,7 +330,7 @@ G.optimize=async function(){
   try{
     const res=await stream('replay',async e=>{
       if(e.kind==='stage'){$('#optText').textContent=e.note;
-        if(e.stage==='opt'){$('#optPhase').textContent='① AI 탐색 · 미분 ·';setPhase('미분으로 구리 · 부품 위치 찾는 중','3D 열계산 (1 mm)');const el=$('#gAI');if(el)el.hidden=true;}
+        if(e.stage==='opt'){if(G.patLine){V3.scene.remove(G.patLine);G.patLine.material.dispose();G.patLine=null;setXray(true);}$('#optPhase').textContent='① AI 탐색 · 미분 ·';setPhase('미분으로 구리 · 부품 위치 찾는 중','3D 열계산 (1 mm)');const el=$('#gAI');if(el)el.hidden=true;}
         if(e.stage==='cad'){G.stage=2;optStage(1.5);$('#optPhase').textContent='② 제조 CAD ·';setPhase('제조 CAD: 둥근 직사각형 치수 탐색','3D 열계산 (1 mm)');plog('② 제조 CAD — 벽면별 둥근 직사각형, 1 mm 로 넓게',true);}
         if(e.stage==='cad_fine'){$('#optPhase').textContent='② 제조 CAD · 정밀 ·';setPhase('제조 CAD: 정밀 계산 + 미분으로 치수 다듬기','정밀 계산 (0.5 mm · 약 50만 칸)');plog('② 제조 CAD — 0.5 mm 정밀 계산 + 미분(adjoint)으로 치수',true);}
         if(e.stage==='verify'){G.stage=3;optStage(2);$('#optPhase').textContent='③ 정밀 검증 ·';setPhase('정밀 검증','정밀 계산 (0.5 mm)');}
@@ -349,6 +349,23 @@ G.optimize=async function(){
         ban(`<span class="big">${e.round} / ${G.alN}</span><span class="t">① 물리 AI 능동 학습<small>20만 후보 예측 → 4 개 실제 3D 열계산 · 학습 데이터 ${e.n_data}개</small></span>`);
         $('#optText').textContent=`물리 AI 라운드 ${e.round}/${G.alN} · 실제 계산으로 확인`;$('#optBar').style.width=`${100*nFr/total}%`;
         $('#roIt').textContent=`${nFr}/${total}`;G.spark();return;}
+      if(e.kind==='al_shape'){                         // 이번 라운드 가장 좋은 후보: 그 형상 · 온도 · 부품 배치 · 실제 계산값
+        const sc0=G.SC[0],g=geo(e.frame),n=g.attributes.position.count;
+        g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3).fill(0.6),3));
+        const sc={geo:g,vi:u32(e.frame_vi),fadj:adjOf(g),sheet:sc0.sheet,svi:sc0.svi,sadj:sc0.sadj,statics:[],shape:e.shape,swap:e.swap,h:1,dense:false};
+        for(const p of e.parts){if(p.name.startsWith('wg'))continue;const m=new THREE.Mesh(geo(p),pmat(p.name,p.color));m.userData={key:p.name,ko:p.ko,color:p.color};sc.statics.push(m);}
+        if(G.alSc==null){setXray(false);                // 후보 형상이 잘 보이게: 하우징 불투명(온도 색) + 특허 형상 윤곽(주황 선)
+          G.patLine=new THREE.Mesh(G.ghostGeo,new THREE.MeshBasicMaterial({color:0xffb020,transparent:true,opacity:0.2,depthTest:false,depthWrite:false}));   // 특허 형상을 주황 반투명으로 겹침 (후보가 커진 만큼 회색이 바깥으로 보임)
+          G.patLine.position.copy(V3.mount.position);G.patLine.quaternion.copy(V3.mount.quaternion);G.patLine.scale.copy(V3.mount.scale);G.patLine.renderOrder=4;V3.scene.add(G.patLine);}
+        const old=G.alSc!=null?G.SC[G.alSc]:null;G.SC.push(sc);G.alSc=G.SC.length-1;
+        show({sc:G.alSc,T:e.T,parts:e.mparts,rec:e.rec});legends();
+        if(old&&old!==sc0){old.geo.dispose();old.statics.forEach(m=>m.geometry.dispose());}
+        const r=e.rec,sh=e.shape;G.lastMass=+(+r.mass).toFixed(1);
+        putRows(rowsFrom(Object.assign({side_out:null},r),'3D 열계산 (1 mm) · 라운드 후보',P0,G.pr,G.lastMass),true);
+        $('#kMass').textContent=`${G.lastMass} g`;$('#roM').textContent=`${G.lastMass} g`;
+        ban(`<span class="big">${e.round} / ${G.alN}</span><span class="t">① 물리 AI · 라운드 ${e.round} 가장 좋은 후보 (실제 3D 열계산)<small>하우징 길이 ${(68*sh.len).toFixed(0)} · 높이 ${(20*sh.h).toFixed(1)} · 머리 간격 ${sh.gap>=0?'+':''}${sh.gap.toFixed(1)} mm · 머리 쪽 <b>${fmt1(r.skin)} °C</b> · 기기 최고 ${fmt1(r.tmax)} °C · ${G.lastMass} g · <span style="color:#ffb020">주황 = 특허 형상</span></small></span>`);
+        plog(`라운드 ${e.round} 후보: 길이 ${(68*sh.len).toFixed(0)} · 높이 ${(20*sh.h).toFixed(1)} mm → 머리 쪽 <b>${fmt1(r.skin)} °C</b>`,true);
+        return;}
       if(e.kind==='scene'&&G.front){const f=G.front.reduce((a,q)=>{const d=Math.abs(q.x.len-e.shape.len)+Math.abs(q.x.gap-e.shape.gap)/10+Math.abs(q.x.h-e.shape.h);return !a||d<a[0]?[d,q]:a;},null);if(f&&f[0]<0.02)G.lastMass=+f[1].mass.toFixed(1);}
       if(e.kind==='pareto'){G.front=e.front;$('#optText').textContent=`파레토 위 출발점 3 개 선택 (목표값 최소 · 머리 쪽 최소 · 기기 최고 최소)`;return;}
       if(e.kind==='start_done'){plog(`출발점 ${e.start} 미분 최적화 · 머리 쪽 <b>${fmt1(e.skin)} °C</b> · 기기 최고 ${fmt1(e.tmax)} °C`);$('#optText').textContent=`출발점 ${e.start} 끝: 머리 쪽 ${fmt1(e.skin)} °C · 기기 최고 ${fmt1(e.tmax)} °C`;return;}
