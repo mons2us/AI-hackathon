@@ -257,12 +257,13 @@ function plog(html,run){const b=$('#plogB');if(!b)return;$('#plog').hidden=false
 async function stream(mode,on){
   const r=await (await fetch('/api/layout_run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,params:G.params})})).json();
   if(r.error)throw new Error(r.error);
+  G.job=r.job;if(typeof VC!=='undefined'&&VC.spd>1)fetch('/api/job_speed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job:r.job,speed:VC.spd})}).catch(()=>{});
   let since=0;
   while(true){
     const j=await (await fetch(`/api/job?id=${r.job}&since=${since}`)).json();
     if(j.error)throw new Error(j.error);
     for(const e of j.frames||[]){since++;await on(e);}
-    if(j.done&&j.result)return Object.assign({mode:r.mode},j.result);
+    if(j.done&&j.result){G.job=null;return Object.assign({mode:r.mode},j.result);}
     await new Promise(z=>setTimeout(z,(j.frames||[]).length?40:250));
   }
 }
@@ -349,6 +350,7 @@ G.optimize=async function(){
         ban(`<span class="big">${e.round} / ${G.alN}</span><span class="t">① 물리 AI 능동 학습<small>20만 후보 예측 → 4 개 실제 3D 열계산 · 학습 데이터 ${e.n_data}개</small></span>`);
         $('#optText').textContent=`물리 AI 라운드 ${e.round}/${G.alN} · 실제 계산으로 확인`;$('#optBar').style.width=`${100*nFr/total}%`;
         $('#roIt').textContent=`${nFr}/${total}`;G.spark();return;}
+      if(e.kind==='al_shape'&&typeof VC!=='undefined'&&VC.spd>=40)return;   // [결과로]: 후보 형상은 건너뜀
       if(e.kind==='al_shape'){                         // 이번 라운드 가장 좋은 후보: 그 형상 · 온도 · 부품 배치 · 실제 계산값
         const sc0=G.SC[0],g=geo(e.frame),n=g.attributes.position.count;
         g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3).fill(0.6),3));
@@ -371,7 +373,7 @@ G.optimize=async function(){
       if(e.kind==='start_done'){plog(`출발점 ${e.start} 미분 최적화 · 머리 쪽 <b>${fmt1(e.skin)} °C</b> · 기기 최고 ${fmt1(e.tmax)} °C`);$('#optText').textContent=`출발점 ${e.start} 끝: 머리 쪽 ${fmt1(e.skin)} °C · 기기 최고 ${fmt1(e.tmax)} °C`;return;}
       const fr=frameIn(e);if(!fr)return;
       if(fr.tag==='opt'||fr.tag==='cad'||fr.tag==='cad_fine'||fr.tag==='final_cad'){
-        nFr++;show(fr);legends();const r=fr.rec;
+        nFr++;const skip=typeof VC!=='undefined'&&VC.spd>=40&&fr.tag!=='final_cad';if(!skip){show(fr);legends();}const r=fr.rec;   // [결과로]: 중간 장면은 그리지 않음
         const hx=fr.tag==='opt'?(G.alN||8)+(++G.nAdj):fr.tag==='cad'?(++G.nC):fr.tag==='cad_fine'?(G.nC2++):0;H.push({x:hx,tag:fr.tag,skin:r.skin,tmax:r.tmax??r.cpu,side:r.side_out,st:fr.tag==='opt'?2:fr.tag==='final_cad'?4:3,start:r.start});
         const src=fr.tag==='opt'||fr.tag==='cad'?'3D 열계산 (1 mm)':'정밀 계산 (0.5 mm)';
         if(r.outer==null&&G.lastOuter!=null)r.outer=G.lastOuter;

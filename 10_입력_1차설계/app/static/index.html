@@ -323,7 +323,7 @@ body.opting:not(.layout-a) .vrow{grid-template-rows:.75fr .75fr .75fr 2.3fr}
             <div class="vp" id="vS2"><span class="lab"></span><div class="leg" hidden></div></div>
             <div class="vp gt" id="vS3">   <!-- 최적화 과정 (수렴 그래프) — 분포 창 3개와 같은 크기 -->
               <div class="optinfo" id="optInfo" hidden>
-                <div class="gh"><b>최적화 과정<span class="rp" id="optRp" hidden>계산 기록 재생</span></b><span class="stp" id="stp1">① AI 탐색</span><span class="stp" id="stpR" hidden>② 최적화</span><span class="stp" id="stp2">② 정밀 계산</span></div>
+                <div class="gh"><b>최적화 과정<span class="rp" id="optRp" hidden>계산 기록 재생</span></b><span class="spd" id="optSpd"><button id="spdF" title="재생을 4배 빠르게 (다시 누르면 보통 속도)">≫ 빠르게</button><button id="spdS" title="남은 과정을 빨리 감아 결과로">⏭ 결과로</button></span><span class="stp" id="stp1">① AI 탐색</span><span class="stp" id="stpR" hidden>② 최적화</span><span class="stp" id="stp2">② 정밀 계산</span></div>
                 <canvas id="optSpark"></canvas>
                 <div class="lg" id="optLg"></div>
                 <div class="pb"><i id="optBar"></i></div>
@@ -1020,8 +1020,8 @@ async function finishOpt(r){
   $('#optBar').style.width='0';
   const hy=(g&&g.hybrid)||r.hybrid||null;O.hy=hy;
   // 하이브리드 경로: 최종 형상 정밀 계산 결과는 미리 계산해 둔 것 → 기다리는 연출 없이 짧게 보여 줌
-  const D=hy?Math.max(1500,OPT_FEM_MS*0.05):OPT_FEM_MS,t0=performance.now();
-  while(performance.now()-t0<D){O.gauge=(performance.now()-t0)/D;$('#optText').textContent=hy?(hy.tpl?'최종 형상 정밀 시뮬레이션 결과'+(hy.replay?' (저장된 계산 기록 재생)':''):'최종 형상 정밀 시뮬레이션 결과 (미리 계산해 둔 결과)'):`정밀 계산 중 · ${Math.round(O.gauge*100)} % · 남은 시간 ${Math.ceil((D-(performance.now()-t0))/1000)} 초`;
+  const D=hy?Math.max(1500,OPT_FEM_MS*0.05):OPT_FEM_MS,t0=vnow();
+  while(vnow()-t0<D){O.gauge=(vnow()-t0)/D;$('#optText').textContent=hy?(hy.tpl?'최종 형상 정밀 시뮬레이션 결과'+(hy.replay?' (저장된 계산 기록 재생)':''):'최종 형상 정밀 시뮬레이션 결과 (미리 계산해 둔 결과)'):`정밀 계산 중 · ${Math.round(O.gauge*100)} % · 남은 시간 ${Math.ceil((D-(performance.now()-t0))/1000)} 초`;
     $('#optBar').style.width=`${O.gauge*100}%`;spark();await sleep(100);}
   O.gauge=1;O.after={};
   g.rows.forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
@@ -1083,6 +1083,13 @@ function cmpRender(){
 // 매 후보가 정밀 계산 → 프레임 = 그 후보의 형상 · 판정값. 같은 문제는 서버 결과 DB 의 계산 기록을 재생(배지 '계산 기록 재생').
 const massTxt=g=>g==null?'–':g>=1000?`${fmt(g/1000,2)} kg`:`${fmt(g)} g`;
 const DIM_REPLAY_MS=1100*OPT_SCALE;
+// 최적화 재생 속도 (발표용): [≫ 빠르게] ×4 · [⏭ 결과로] ×40 — 재생 장면은 그대로, 시간만 빨리 감음. 최적화를 시작할 때마다 ×1 로
+const VC={v:0,last:performance.now(),spd:1};
+function vnow(){const t=performance.now();VC.v+=(t-VC.last)*VC.spd;VC.last=t;return VC.v;}
+function setSpd(x){vnow();VC.spd=x;const f=$('#spdF'),k=$('#spdS');if(f)f.classList.toggle('on',x===4);if(k)k.classList.toggle('on',x>=40);
+  if(window.G_GLS&&G_GLS.job)fetch('/api/job_speed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job:G_GLS.job,speed:x})}).catch(()=>{});}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('#optimize,#spdF,#spdS');if(!t)return;
+  if(t.id==='optimize')setSpd(1);else if(t.id==='spdF')setSpd(VC.spd===4?1:4);else setSpd(40);},true);
 function dimPanel(f,fin){
   let el=$('#dimP');if(!el){el=document.createElement('div');el.id='dimP';el.className='candp';el.style.right='240px';$('#vMain').appendChild(el);}
   const xs=fin?fin.vars:f.x,first=S.opt&&S.opt.x0||[];
@@ -1184,7 +1191,7 @@ async function dimOpt(run,targets,jPre){
   try{
     const j=jPre;
     // 재생: 실시간 계산 프레임은 오는 대로, 저장된 기록(replay)은 1.1 s 간격
-    const play=new Promise(res=>{let last=0;const h=setInterval(()=>{const o=S.opt,now=performance.now();
+    const play=new Promise(res=>{let last=0;const h=setInterval(()=>{const o=S.opt,now=vnow();
       if(o.queue.length){const f=o.queue[0];if(!f.replay||now-last>=DIM_REPLAY_MS){o.queue.shift();applyDimFrame(f);last=now;}}
       if(!o.queue.length&&o.done&&now-last>=Math.min(DIM_REPLAY_MS,600)){clearInterval(h);res();}},100);});
     while(!S.opt.done){
@@ -1236,15 +1243,18 @@ $('#optimize').onclick=async()=>{
       j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);}
     // 재생: AI 탐색 전체를 OPT_AI_MS(50 s)에 걸쳐 보여 줌 — 반복 it 의 장면은 (it/전체) × 50 s 에 나옴.
     // 장면 사이(10회 간격)에는 단계 숫자 · 막대만 시간에 맞춰 이어서 올라감.
-    const play=new Promise(res=>{let t0=null,last=null;const h=setInterval(()=>{const o=S.opt,now=performance.now();
+    const play=new Promise(res=>{let t0=null,last=null;const h=setInterval(()=>{const o=S.opt,now=vnow();
       // 영상 녹화용 한 장씩 재생 (window.FP_STEP): 녹화 도구가 FP_STEP_N=1 로 한 프레임씩 넘김 (그래픽 가속 없는 녹화 환경에서 프레임이 밀리지 않게)
       if(window.FP_STEP){if(o.queue.length&&window.FP_STEP_N>0){const f=o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);optSideView();last=f;window.FP_STEP_N--;}
         if(!o.queue.length&&o.done){clearInterval(h);res();}return;}
       // 한 번에 한 장면만: 화면 그리기가 늦어 예정 시각을 넘기면 몰아서 건너뛰지 않고 재생 시간을 늘림 (녹화 영상처럼 장면이 빠짐없이 보이게)
+      if(VC.spd>=40&&o.queue.length>1){          // [결과로]: 쌓인 장면은 마지막 것만 그림 (바뀐 형상 · 분포는 이어 받음)
+        let mesh=null,heat=null;while(o.queue.length>1){const f=o.queue.shift();if(o.m0==null)o.m0=f.mass_g;if(f.mesh)mesh=f.mesh;if(f.heat)heat=f.heat;last=f;}
+        const f=o.queue[0];if(!f.mesh&&mesh)f.mesh=mesh;if(!f.heat&&heat)f.heat=heat;}
       if(o.queue.length){const f=o.queue[0];if(t0==null)t0=now-OPT_AI_MS*f.it/f.iters;const due=t0+OPT_AI_MS*f.it/f.iters;
         if(now>=due){o.queue.shift();if(o.m0==null)o.m0=f.mass_g;applyFrame(f);optSideView();last=f;
           if(now-due>300)t0=now-OPT_AI_MS*f.it/f.iters;
-          if(f.stage==='pick')t0=performance.now()-OPT_AI_MS*f.it/f.iters+OPT_PICK_MS;}}   // AI 후보 비교 장면은 OPT_PICK_MS 동안 유지
+          if(f.stage==='pick')t0=vnow()-OPT_AI_MS*f.it/f.iters+OPT_PICK_MS;}}   // AI 후보 비교 장면은 OPT_PICK_MS 동안 유지
       if(last&&t0!=null){const it=Math.min(last.iters,Math.floor(last.iters*(now-t0)/OPT_AI_MS)),nx=o.queue.length?o.queue[0].it:(o.done?last.iters:last.it+9);
         const shown=Math.max(last.it,Math.min(it,nx));$('#optBar').style.width=`${100*shown/last.iters}%`;readouts(shown,last.iters,last.mass_g);}
       if(!o.queue.length&&o.done&&(!last||now-t0>=OPT_AI_MS*last.it/last.iters)){clearInterval(h);res();}},100);});

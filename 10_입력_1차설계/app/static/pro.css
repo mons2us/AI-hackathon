@@ -212,3 +212,9 @@ body.pro .fdrop small{color:var(--ink3)}
 /* AI 탐색 띠: 처음 형상(반투명) 범례 */
 .pban .gl{display:flex;align-items:center;gap:6px;margin-top:3px;color:#ffd27a}.pban .gl i{display:inline-block;width:14px;height:10px;border-radius:3px;background:rgba(255,192,77,.45);border:1px solid #ffc04d}
 .pban small b{color:#fff}
+
+/* 최적화 재생 속도 버튼 — 최적화 중에만 */
+.optinfo .spd{display:none;gap:6px;margin-left:auto}
+body.opting:not(.st-done) .optinfo .spd{display:inline-flex}
+.optinfo .spd button{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid var(--line,#2a3442);background:transparent;color:var(--ink2,#b8c2d0);cursor:pointer}
+.optinfo .spd button.on{background:var(--blue,#3b82f6);border-color:var(--blue,#3b82f6);color:#fff}

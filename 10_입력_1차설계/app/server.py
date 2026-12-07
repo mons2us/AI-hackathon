@@ -150,7 +150,11 @@ class Handler(BaseHTTPRequestHandler):
             more = False
             if "frames" in J:                                   # 최적화: 아직 안 보낸 프레임만 (since = 받은 개수), 한 번에 8 개씩
                 since = int(parse_qs(u.query).get("since", ["0"])[0] or 0)
-                out["frames"] = J["frames"][since:since + 8]     # (한꺼번에 보내면 응답이 수십 MB → 재생 시작이 늦음)
+                out["frames"] = J["frames"][since:since + (16 if float(J.get("speed", 1)) > 1 else 8)]     # (한꺼번에 보내면 응답이 수십 MB → 재생 시작이 늦음 · 빠르게면 16 개씩)
+                if float(J.get("speed", 1)) >= 40:               # [결과로]: 중간 장면은 그리지 않으므로 무거운 자료를 빼고 한 번에 많이
+                    fr = J["frames"][since:since + 64]
+                    out["frames"] = [({k: v for k, v in f.items() if k not in ("T", "rho", "parts")} if f.get("kind") == "frame" and f.get("tag") in ("opt", "cad", "cad_fine")
+                                      else dict(kind="al_shape", round=f.get("round")) if f.get("kind") == "al_shape" else f) for f in fr]
                 out["nframes"] = len(J["frames"])
                 more = since + len(out["frames"]) < len(J["frames"])
                 out["done"] = J["done"] and not more
@@ -427,6 +431,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._optimize()
         if urlparse(self.path).path == "/api/layout_run":              # AI 글래스 부품 배치 최적화 (layout.html)
             return self._layout_run()
+        if urlparse(self.path).path == "/api/job_speed":               # 재생 속도 (화면의 [빠르게] · [결과로])
+            try:
+                n = int(self.headers.get("Content-Length", 0)); req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+                J = JOBS.get(str(req.get("job")))
+                if J is None:
+                    return self._send(404, {"error": "unknown job"})
+                J["speed"] = max(1.0, min(100.0, float(req.get("speed", 1))))
+                return self._send(200, {"speed": J["speed"]})
+            except Exception as e:                                      # noqa: BLE001
+                return self._send(400, {"error": str(e)})
         if urlparse(self.path).path == "/api/layout_files":            # AI 글래스 결과 파일 (비교 도면 PNG · PDF, STL)
             return self._layout_files()
         if urlparse(self.path).path == "/api/opt_run":                 # 간이 물리 최적화 실행 (optimize.html)
@@ -519,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
                     for e in M["events"]:
                         J["frames"].append(e)
                         quick = e.get("tag") == "patent_sweep" or (e.get("kind") == "stage" and str(e.get("note", "")).startswith("학습 데이터 계산"))
-                        time.sleep(0.05 if quick else 0.18 if e.get("kind") == "frame" else 1.2 if e.get("kind") == "al_shape" else 0.6)   # 라운드 후보 형상은 조금 오래 보여 줌
+                        time.sleep((0.05 if quick else 0.18 if e.get("kind") == "frame" else 1.2 if e.get("kind") == "al_shape" else 0.6) / max(1.0, float(J.get("speed", 1))))   # 후보 형상은 조금 오래 · 화면의 [빠르게] · [결과로] 배속
                     J.update(rep=dict(result=M["result"], mode="replay", saved=M.get("saved")), done=True)
                     return
                 with LOCK:
