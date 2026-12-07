@@ -1,12 +1,12 @@
 """모든 입력 예시 실시간 데모 리허설 (2026-12-03) — 서버를 켠 상태에서 예시마다
 초기 설계 → 성능 항목 고르기 (폰 거치대: 영상과 같은 4개, 나머지: 모두) → 물리 기반 최적화 → 끝까지 기다림 → 도면, 화면을 PNG 로 저장.
-예시: sk0 · sk1 · sk2 (스케치 1 폰 거치대 · 2 TV 스탠드 · 3 AI 글래스), photo (AI 글래스 사진), file0–file5 (DXF · STEP · STL · docx · pdf · pptx)
+예시: sk0 · sk1 · sk2 (스케치 1 폰 거치대 · 2 TV 스탠드 · 3 AI 글래스), photo (AI 글래스 사진), file0–file6 (DXF · STEP · STL · docx · pdf · pptx · 특허 PDF)
 필요: pip install playwright && python -m playwright install chromium
 사용: python app/demo_rehearse_all.py [그림 폴더] [예시 이름 ...]   (이 환경: TV 실시간 약 30 초, 거치대 약 20–50 초, 글래스는 기록 재생)"""
 import json, sys, time, os
 from playwright.sync_api import sync_playwright
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'rehearse'; os.makedirs(OUT, exist_ok=True)
-CASES = [('sk0', 'example', '0'), ('sk1', 'example', '1'), ('sk2', 'example', '2'), ('photo', 'photoEx', None)] + [(f'file{i}', 'fileEx', i) for i in range(6)]
+CASES = [('sk0', 'example', '0'), ('sk1', 'example', '1'), ('sk2', 'example', '2'), ('photo', 'photoEx', None)] + [(f'file{i}', 'fileEx', i) for i in range(7)]
 only = sys.argv[2:] or None
 with sync_playwright() as p:
     b = p.chromium.launch()

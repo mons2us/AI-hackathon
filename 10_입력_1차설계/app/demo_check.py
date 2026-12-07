@@ -148,6 +148,18 @@ def tplai_ok():
     return True, "학습 모델 " + ", ".join(os.path.basename(f)[:-3] for f in fs)
 
 
+def glasses_patent_ok():
+    """AI 글래스 특허 예시 (examples/files/특허_US12265226_AR글래스.pdf): 물리 AI 에 scikit-learn 필요 (2026-12-04 requirements 추가)."""
+    try:
+        import sklearn  # noqa: F401
+    except ImportError:
+        return False, "scikit-learn 없음 → AI 글래스 특허 예시 최적화가 안 됨. app\\setup.bat 다시 실행 (또는 pip install scikit-learn)"
+    import glob
+    from formproof_input import glasses_layout
+    runs = glob.glob(os.path.join(os.path.dirname(glasses_layout.__file__), "assets", "run_glasses-layout-v7*.json"))
+    return True, f"scikit-learn 있음 · 저장된 계산 기록 {len(runs)}개 (특허 예시 최적화 재생 약 1–2분)"
+
+
 def port_ok():
     s = socket.socket()
     try:
@@ -172,6 +184,7 @@ def main():
     if all(results) and "--no-dimopt" not in sys.argv:
         check("치수 최적화 (TV · 글래스)", optional(dimopt_ok))
         check("템플릿 거치대 형상 AI × 물리 AI (DXF · STEP · STL)", optional(tplai_ok))
+        check("AI 글래스 특허 예시 (문서 · CAD → 특허 PDF)", optional(glasses_patent_ok))
     if "--no-port" not in sys.argv:
         check("포트", port_ok)
     if all(results):
