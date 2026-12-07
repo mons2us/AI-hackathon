@@ -25,6 +25,7 @@ function mats(){
   M_.frame=new THREE.MeshStandardMaterial({color:0x2b3038,roughness:0.42,metalness:0.25});        // 메인: 하우징 (어두운 회색)
   M_.temp=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.6,metalness:0});          // 분포 창: 온도 색
   M_.ghost=new THREE.MeshStandardMaterial({color:0x8a94a3,roughness:0.6,transparent:true,opacity:0.13,depthWrite:false});
+  M_.tempT=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.6,metalness:0,transparent:true,opacity:0.55,depthWrite:false});   // 분포 창 ③: 반투명 온도 하우징 (안의 시트 · 부품이 보이게)
   M_.gray=new THREE.MeshStandardMaterial({color:0xc3c8cf,roughness:0.6});
   M_.head=new THREE.MeshStandardMaterial({color:0xd8c3a8,roughness:0.78});
   M_.lens=new THREE.MeshStandardMaterial({color:0xa9c8e8,transparent:true,opacity:0.32,roughness:0.1,depthWrite:false});
@@ -99,10 +100,10 @@ function show(fr){
   if(fr.parts)setMoving(fr.parts);else if(fr._parts&&!G.moving.length)setMoving(fr._parts);
   G.rec=fr.rec;G.frNow=fr;heatMain();
 }
-// 메인 3D 창도 온도 히트맵 (2026-12-07): 폰 거치대처럼 물리량 색 위에서 형상이 바뀌는 것이 보이게.
+// (선택) 큰 3D 창 온도 히트맵 — 기본 끔, 주소 끝 &glsheat=1 일 때만. 기본: 큰 창 = 형상 · 부품 · 구리 시트 변화, 히트맵 = 오른쪽 작은 창 3개.
 // 하우징 = 그 프레임의 3D 열계산 온도(꼭짓점 색, 분포 창과 같은 색 · 25–50 °C), 부품 = 그 부품 온도, 구리 시트 = 구리색(설계 변수).
-// '내부' 켬: 하우징 반투명(히트맵) + 부품 · 시트 보임 / 끔: 바깥 겉면 온도.  끄기: 주소 끝 &glsheat=0
-const HEAT=new URLSearchParams(location.search).get('glsheat')!=='0';
+// '내부' 켬: 하우징 반투명(히트맵) + 부품 · 시트 보임 / 끔: 바깥 겉면 온도.
+const HEAT=new URLSearchParams(location.search).get('glsheat')==='1';   // 큰 창 히트맵은 기본 끔 (큰 창 = 형상 변화, 히트맵 = 오른쪽 작은 창) · 켜기 &glsheat=1
 function heatMain(){
   if(!G.on||!M_.frame)return;const on=HEAT&&!!G.hasT;
   if(M_.frame.vertexColors!==on){M_.frame.vertexColors=on;M_.frame.color.set(on?0xffffff:0x2b3038);M_.frame.metalness=on?0:0.25;M_.frame.roughness=on?0.6:0.42;M_.frame.needsUpdate=true;}
@@ -150,7 +151,7 @@ function fitView(){
 }
 
 /* ---------- 분포 창 3개 (renderAll 이 부름) */
-const SMALL_T=['전체 온도','머리 쪽 면 온도 (확대 · 안쪽에서)','내부 부품 · 구리 시트 (부품 온도)'];
+const SMALL_T=['전체 온도','머리 쪽 면 온도 (확대 · 안쪽에서)','내부 온도 · 부품 · 구리 시트'];
 function vis(o,v){if(o)o.visible=v;}
 function drawSmall(cam2){
   const st=G.cmpState||null;
@@ -161,8 +162,8 @@ function drawSmall(cam2){
   V3.mount.material=G.hasT?M_.temp:M_.gray;drawInto($('#vS0'),cam2);
   // ② 머리 쪽 면 (확대): 안쪽에서 왼쪽 다리
   drawInto($('#vS1'),innerCam($('#vS1')));
-  // ③ 내부: 하우징 반투명, 부품은 그 부품 온도 색, 구리 시트
-  V3.mount.material=M_.ghost;vis(G.pGrp,true);vis(G.sheet,true);G.sheet.material=M_.cuT;
+  // ③ 내부: 하우징 = 반투명 온도 히트맵(프레임마다 바뀜), 부품은 그 부품 온도 색, 구리 시트 = 구리색(설계 변수) — 히트맵 위에서 시트 · 부품이 바뀌는 것이 보이게 (2026-12-07)
+  V3.mount.material=G.hasT?M_.tempT:M_.ghost;vis(G.pGrp,true);vis(G.sheet,true);G.sheet.material=M_.cuT;
   const r=G.rec||{},sw=[];
   G.pGrp.children.forEach(m=>{const k=PT_T[m.userData.key];sw.push([m,m.material]);m.material=k&&r[k]!=null&&G.hasT?tempMat(r[k]):M_.gray;});
   drawInto($('#vS2'),innerCam($('#vS2'),true));
