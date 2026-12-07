@@ -97,8 +97,27 @@ function show(fr){
   setScene(fr.sc||0);const sc=G.SC[fr.sc||0];
   paintRho(sc,sc.sheet,fr.rho?u8(fr.rho):null);if(fr.T||!G.hasT)paintTemp(sc,sc.geo,fr.T?u8(fr.T):null);
   if(fr.parts)setMoving(fr.parts);else if(fr._parts&&!G.moving.length)setMoving(fr._parts);
-  G.rec=fr.rec;G.frNow=fr;
+  G.rec=fr.rec;G.frNow=fr;heatMain();
 }
+// 메인 3D 창도 온도 히트맵 (2026-12-07): 폰 거치대처럼 물리량 색 위에서 형상이 바뀌는 것이 보이게.
+// 하우징 = 그 프레임의 3D 열계산 온도(꼭짓점 색, 분포 창과 같은 색 · 25–50 °C), 부품 = 그 부품 온도, 구리 시트 = 구리색(설계 변수).
+// '내부' 켬: 하우징 반투명(히트맵) + 부품 · 시트 보임 / 끔: 바깥 겉면 온도.  끄기: 주소 끝 &glsheat=0
+const HEAT=new URLSearchParams(location.search).get('glsheat')!=='0';
+function heatMain(){
+  if(!G.on||!M_.frame)return;const on=HEAT&&!!G.hasT;
+  if(M_.frame.vertexColors!==on){M_.frame.vertexColors=on;M_.frame.color.set(on?0xffffff:0x2b3038);M_.frame.metalness=on?0:0.25;M_.frame.roughness=on?0.6:0.42;M_.frame.needsUpdate=true;}
+  const op=G.xray?(on?0.42:0.2):1;M_.frame.transparent=op<1;M_.frame.opacity=op;M_.frame.depthWrite=op>=1;
+  const r=G.rec||{};
+  if(G.pGrp)G.pGrp.children.forEach(m=>{const k=PT_T[m.userData.key];if(!m.userData.base)m.userData.base=m.material;
+    m.material=on&&k&&r[k]!=null?tempMat(r[k]):m.userData.base;});
+  let lg=document.getElementById('gHeatLeg');
+  if(!lg){lg=document.createElement('div');lg.id='gHeatLeg';lg.className='leg';
+    lg.style.cssText='position:absolute;left:16px;bottom:40px;width:320px;right:auto;z-index:4;pointer-events:none;background:rgba(10,16,28,.55);padding:6px 10px;border-radius:8px';
+    $('#vMain').appendChild(lg);const st=document.createElement('style');st.textContent='body.drawing #gHeatLeg{display:none!important}';document.head.appendChild(st);}
+  lg.hidden=!on||!!V3.drawing||!!(V3.cmp&&V3.cmp.on);
+  if(on)lg.innerHTML=`<div class="ends"><span>${T_LO} °C</span><span>온도 · 머리 쪽 <b>${fmt1(r.skin)} °C</b> · 최고 <b>${fmt1(r.tmax??r.cpu)} °C</b></span><span>${T_HI} °C</span></div><div class="bar"></div>`;
+}
+G.heatMain=heatMain;
 // 비교용 스냅샷: 형상 · 온도 · 시트 · 부품을 따로 복사해 둠 (분포 창을 그릴 때 바꿔 끼움)
 function snapshot(fr){
   const sc=G.SC[fr.sc||0],g=sc.geo.clone(),sg=sc.sheet.clone();
@@ -151,6 +170,7 @@ function drawSmall(cam2){
   V3.mount.material=mat0;[G.head.visible,G.lens.visible,G.pGrp.visible,G.sheet.visible]=save;
 }
 function legends(){
+  heatMain();
   const r=G.rec||{};
   const L=[['tmax',r.tmax??r.cpu],['skin',r.skin],['tmax',r.tmax??r.cpu]];
   ['#vS0','#vS1','#vS2'].forEach((sel,i)=>{const el=$(sel);el.hidden=false;el.querySelector('.lab').textContent=SMALL_T[i];
@@ -162,7 +182,7 @@ function legends(){
 /* ---------- 메인 창 버튼: 머리 · 내부 (자전거 · 폰 버튼 자리) */
 const ORIG={};
 function setXray(on){G.xray=on;$('#vPhone').classList.toggle('on',on);
-  M_.frame.transparent=on;M_.frame.opacity=on?0.2:1;M_.frame.depthWrite=!on;M_.frame.needsUpdate=true;G.pGrp.visible=G.sheet.visible=on;}
+  M_.frame.transparent=on;M_.frame.opacity=on?0.2:1;M_.frame.depthWrite=!on;M_.frame.needsUpdate=true;G.pGrp.visible=G.sheet.visible=on;heatMain();}
 function hookButtons(){
   ['#vBike','#vPhone','#vCmp'].forEach(s=>{ORIG[s]={click:$(s).onclick,text:$(s).textContent};});
   $('#vBike').textContent='머리';$('#vPhone').textContent='내부';$('#vBike').hidden=$('#vPhone').hidden=false;
@@ -193,7 +213,8 @@ function exitScene(){
   if(V3.mount){V3.scene.remove(V3.mount);V3.mount=null;}
   if(V3.ghost){V3.scene.remove(V3.ghost);V3.ghost=null;}
   V3.smallDraw=null;V3.navShow=null;V3.baseMat=G.prevBase;unhookButtons();
-  ['#gAI'].forEach(s=>{const e=$(s);if(e)e.remove();});
+  ['#gAI','#gHeatLeg'].forEach(s=>{const e=$(s);if(e)e.remove();});
+  if(M_.frame){M_.frame.vertexColors=false;M_.frame.color.set(0x2b3038);M_.frame.metalness=0.25;M_.frame.roughness=0.42;M_.frame.needsUpdate=true;}
   ['#vS0','#vS1','#vS2'].forEach(s=>{const el=$(s);el.querySelector('.lab').textContent='';el.querySelector('.leg').hidden=true;});
 }
 function layOffFrame(){const v=$('#views');v.classList.remove('lay');}
@@ -409,6 +430,7 @@ function cmpGls(on){
     ov.innerHTML=`<div class="ch">특허 구조 (초기 설계)<small>${C.mA} g</small></div><div class="ch b">최적 설계<small>${C.mB} g</small></div>`+CMP_G.map(([k,t])=>cell(k,t,'a')+cell(k,t,'b')).join('');
     guide('특허 구조 ↔ 최적 설계','같은 조건 · 같은 색 척도 (25 ~ 50 °C). 수치 = 0.5 mm 정밀 계산, 색 = 특허 1 mm · 최적 0.5 mm 계산');
   }else guide('4 물리 최적화 완료','초기 비교를 끄면 최적 설계 화면');
+  heatMain();
 }
 function cmpDraw(){
   const cam=V3.cam,camC=V3.camC||(V3.camC=new THREE.PerspectiveCamera(25,1,1,40000));
