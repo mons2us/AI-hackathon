@@ -159,15 +159,23 @@ function fitView(){
 }
 
 /* ---------- 분포 창 3개 (renderAll 이 부름) */
-const SMALL_T=['바깥 옆면 온도 (왼쪽 다리 · 바깥에서)','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)','내부 온도 · 부품 · 구리 시트 (왼쪽 다리)'];
+const SMALL_T=['바깥 옆면 온도 (왼쪽 다리 · 바깥에서, 좌우 맞춤)','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)','내부 온도 · 부품 · 구리 시트 (왼쪽 다리)'];
 function vis(o,v){if(o)o.visible=v;}
+// 바깥에서 본 창은 좌우를 뒤집어 그림 → 세 창 모두 안경 앞쪽이 왼쪽, 다리 뒤쪽이 오른쪽 (머리 쪽 · 내부 창과 같은 방향)
+function drawMirror(el,cam){
+  const {R,scene}=V3,r=rectIn(el);if(r.w<2||r.h<2)return false;
+  const y=r.H-r.y-r.h;R.setViewport(r.x,y,r.w,r.h);R.setScissor(r.x,y,r.w,r.h);
+  cam.aspect=r.w/r.h;cam.updateProjectionMatrix();cam.projectionMatrix.elements[0]*=-1;cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  const m=V3.mount.material,sd=m.side;m.side=THREE.DoubleSide;m.needsUpdate=true;R.render(scene,cam);m.side=sd;m.needsUpdate=true;
+  cam.updateProjectionMatrix();return true;
+}
 function drawSmall(cam2){
   const st=G.cmpState||null;
   const save=[G.head.visible,G.lens.visible,G.pGrp.visible,G.sheet.visible];
   const mat0=V3.mount.material;
   // ① 전체 온도: 하우징만, 메인과 같은 방향
   vis(G.head,false);vis(G.lens,false);vis(G.pGrp,false);vis(G.sheet,false);
-  V3.mount.material=G.hasT?M_.temp:M_.gray;drawInto($('#vS0'),innerCam($('#vS0'),false,true));
+  V3.mount.material=G.hasT?M_.temp:M_.gray;drawMirror($('#vS0'),innerCam($('#vS0'),false,true));
   // ② 머리 쪽 면 (확대): 안쪽에서 왼쪽 다리
   drawInto($('#vS1'),innerCam($('#vS1')));
   // ③ 내부: 하우징 = 반투명 온도 히트맵(프레임마다 바뀜), 부품은 그 부품 온도 색, 구리 시트 = 구리색(설계 변수) — 히트맵 위에서 시트 · 부품이 바뀌는 것이 보이게 (2026-12-07)
@@ -450,7 +458,7 @@ async function finish(res){
 }
 
 /* ---------- 초기 비교: 2 칸 (특허 · 최적) × 3 줄 (겉면 온도 · 머리 쪽 면 · 내부), 같은 색 척도 */
-const CMP_G=[['out','바깥 옆면 온도 (왼쪽 다리 · 바깥에서)'],['in','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)'],['part','내부 부품 · 구리 시트 (왼쪽 다리 · 위 안쪽에서)']];
+const CMP_G=[['out','바깥 옆면 온도 (왼쪽 다리 · 바깥에서, 좌우 맞춤)'],['in','얼굴 쪽 면 온도 (왼쪽 다리 · 머리 쪽에서)'],['part','내부 부품 · 구리 시트 (왼쪽 다리 · 위 안쪽에서)']];
 function cmpGls(on){
   const C=V3.cmp;C.on=on;$('#vCmp').classList.toggle('on',on);
   const ov=$('#cmpOv');ov.hidden=!on;$('#ovl3d').hidden=on;
@@ -472,11 +480,11 @@ function cmpDraw(){
     while(G.pGrp.children.length)G.pGrp.remove(G.pGrp.children[0]);
     const ps=[...s.statics,...s.moving];ps.forEach(m=>G.pGrp.add(m));
     let c;
-    if(k==='out'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);c=innerCam(el,false,true);}
+    if(k==='out'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);drawMirror(el,innerCam(el,false,true));c=null;}
     else if(k==='in'){V3.mount.material=M_.temp;vis(G.pGrp,false);vis(G.sheet,false);c=innerCam(el);}
     else{V3.mount.material=M_.ghost;vis(G.pGrp,true);vis(G.sheet,true);G.sheet.material=M_.cuT;const r=s.rec;
       ps.forEach(m=>{m.userData.m0=m.material;const kk=PT_T[m.userData.key];m.material=kk&&r[kk]!=null?tempMat(r[kk]):M_.gray;});c=innerCam(el,true);}
-    drawInto(el,c);G.sheet.material=M_.cu;
+    if(c)drawInto(el,c);G.sheet.material=M_.cu;
     ps.forEach(m=>{if(m.userData.m0){m.material=m.userData.m0;delete m.userData.m0;}});
   });
   V3.mount.geometry=geo0;V3.mount.material=mat0;G.sheet.geometry=sg0;
