@@ -611,6 +611,7 @@ vec3 hmColor(){
   return m;
 }
 async function setupHeat(rep){
+  V3.heatTok=(V3.heatTok||0)+1;                    // 진행 중인 후보 분포(applyHeat)는 버림
   V3.small.forEach(s=>{if(s.mat&&s.mat!==V3.grayMat&&s.mat.userData.tex){s.mat.userData.tex.dispose();s.mat.dispose();}s.mat=null;s.key=null;});
   const heat=rep.heat, F=heat?heat.fields:{};
   if(heat)await Promise.all(Object.values(F).map(decodeField));
@@ -859,7 +860,9 @@ function q16mesh(m){
 }
 async function applyHeat(heat){
   if(!heat)return;
+  const tok=V3.heatTok=(V3.heatTok||0)+1;          // 늦게 끝난 이전 분포가 새 분포(최종 설계 등)를 덮어쓰지 않게
   await Promise.all(Object.values(heat.fields).map(decodeField));
+  if(tok!==V3.heatTok)return;
   V3.small.forEach((s,i)=>{const f=s.key&&heat.fields[s.key];if(!f)return;
     if(s.mat&&s.mat!==V3.grayMat){s.mat.userData.tex.dispose();s.mat.dispose();}
     s.mat=heatMaterial(heat,s.key);const lb=$(SMALL[i]).querySelector('.lab');if(lb)lb.textContent=FIELD[s.key]||s.key;
@@ -1092,6 +1095,7 @@ function applyDimFrame(f){
   const O=S.opt;
   if(f.mesh){const g=b64mesh(f.mesh.pos);V3.mount.geometry.dispose();V3.mount.geometry=g;
     const bb=new THREE.Box3().setFromObject(V3.mount);if(!V3.optBox||!V3.optBox.containsBox(bb)){V3.optBox=(V3.optBox||bb.clone()).union(bb);V3.box=V3.optBox.clone();V3.mc=V3.box.getCenter(new THREE.Vector3());fitSmall();}}
+  if(f.heat)applyHeat(f.heat);                 // 오른쪽 분포 창 = 이 후보의 정밀 계산 히트맵 (응력 · 벌어짐 · 휨 …)
   if(O.m0==null){O.m0=f.mass_g;O.x0=f.x;}
   (f.rows||[]).forEach(x=>{const m=S.rows.find(m=>m.key===x.key);if(m){m.value=x.value;m.ok=x.ok;m.src='정밀 계산';}});
   drawMetrics();
@@ -1175,10 +1179,7 @@ async function dimOpt(run,targets,jPre){
   if(V3.ghost){V3.scene.remove(V3.ghost);V3.ghost.material.dispose();}
   V3.ghost=new THREE.Mesh(V3.firstGeo,new THREE.MeshBasicMaterial({color:0xffc04d,transparent:true,opacity:0.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
   V3.ghost.position.copy(V3.mount.position);V3.ghost.quaternion.copy(V3.mount.quaternion);V3.ghost.scale.copy(V3.mount.scale);V3.ghost.renderOrder=2;V3.scene.add(V3.ghost);
-  // 분포 창: 후보 계산은 판정값만 보냄 → 탐색 동안 회색 (최적 설계에서 정밀 계산 분포로 채움)
-  V3.small.forEach((s,i)=>{if(!s.key)return;if(s.mat&&s.mat!==V3.grayMat&&s.mat.userData&&s.mat.userData.tex){s.mat.userData.tex.dispose();s.mat.dispose();}
-    s.mat=V3.grayMat||(V3.grayMat=new THREE.MeshStandardMaterial({color:0xc3c8cf,roughness:0.6,metalness:0}));
-    const el=$(SMALL[i]),lb=el.querySelector('.lab'),b=el.querySelector('.leg b');if(lb)lb.textContent=(FIELD[s.key]||s.key)+' · 최적 설계에서 계산';if(b)b.textContent='–';});
+  // 분포 창: 회색으로 지우지 않음 — 후보마다 정밀 계산 분포(heat)가 오면 그 히트맵으로 바뀜 (applyDimFrame, 2026-12-07)
   dimView(true);
   try{
     const j=jPre;

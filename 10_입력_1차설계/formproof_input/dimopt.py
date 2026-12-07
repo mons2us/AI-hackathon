@@ -25,7 +25,7 @@ from . import memo
 from . import progress
 from . import stage
 
-VERSION = "dimopt-v3"
+VERSION = "dimopt-v4"   # v4: 프레임마다 분포(heat) — v3 기록에는 분포가 없어 다시 계산
 W_PEN = 10.0          # 기준 위반 1 (= 기준값의 100 %) 의 벌점, 무게 1 (= 처음 무게) 기준
 MARGIN = 0.02         # 선형 근사에서 기준값보다 2 % 안쪽을 목표 (비선형 오차 여유)
 HIDDEN_HARD = ("interlayer",)   # 화면에서 고를 수 없지만 늘 지키는 기준 (3D 프린팅 층 사이 강도)
@@ -288,7 +288,8 @@ def optimize(ad, keys, lim, work, on_frame=None, budget=12):
         on_frame(dict(it=H["i"] + 1, iters=budget, phase=H["phase"], accepted=accepted, note=note, x=ad.show(H["x"]),
                       mass_g=H["mass"], rows=[dict(key=r["key"], value=r["value"], ok=r["ok"]) for r in H["rows"]],
                       feasible=H["feasible"], error=H["error"], best_mass=best["mass"] if best else None,
-                      mesh=(H["rep"] or {}).get("mesh"), seconds=H["seconds"]))
+                      mesh=(H["rep"] or {}).get("mesh"), heat=(H["rep"] or {}).get("heat"), seconds=H["seconds"]))
+        # heat: 그 후보의 정밀 계산 분포(응력 · 변위 · 흔들림 …) → 화면 오른쪽 분포 창이 후보마다 히트맵으로 바뀜 (2026-12-07, 예전엔 회색)
 
     z = (x0 - lo) / np.where(span > 0, span, 1)
     cur = ev(z, "init")

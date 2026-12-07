@@ -87,6 +87,8 @@ body.pro.st-input .views .cperf,body.pro.st-spec .views .cperf,body.pro.st-input
 body.pro.st-design .views #vS3,body.pro.st-done .views #vS3{display:none}
 body.pro.st-opt:not(.layout-a) .views{grid-template-rows:minmax(0,1fr) minmax(0,1fr) 280px;grid-template-areas:"main f0 perf" "main f2 perf" "gr gr perf"}
 body.pro.st-opt .views #vS1{display:none}
+/* 분포가 2개뿐인 제품(TV 스탠드 등: 3번째 창 없음): 최적화 중에도 2번째 분포 창을 3번째 자리에 (예전: 하나만 보이고 빈 칸) */
+body.pro.st-opt:not(.gls) .views:has(#vS2[hidden]) #vS1{display:block;grid-area:f2}
 /* AI 글래스: 최적화 중에는 머리 쪽 면 확대 + 내부 부품 · 구리 시트 (전체 온도 창 대신) */
 body.pro.gls.st-opt:not(.layout-a) .views{grid-template-areas:"main f1 perf" "main f2 perf" "gr gr perf"}
 body.pro.gls.st-opt .views #vS1{display:block}body.pro.gls.st-opt .views #vS0{display:none}
