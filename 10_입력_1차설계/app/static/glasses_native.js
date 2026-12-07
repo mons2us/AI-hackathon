@@ -173,10 +173,11 @@ function drawSmall(cam2){
 function legends(){
   heatMain();
   const r=G.rec||{};
-  const L=[['tmax',r.tmax??r.cpu],['skin',r.skin],['tmax',r.tmax??r.cpu]];
+  const so=r.side_out!=null;                      // 겉면 창: 보이는 바깥 옆면 최고 (없으면 기기 최고 — 내부 프로세서라고 밝힘)
+  const L=[['side',so?r.side_out:(r.tmax??r.cpu)],['skin',r.skin],['tmax',r.tmax??r.cpu]];
   ['#vS0','#vS1','#vS2'].forEach((sel,i)=>{const el=$(sel);el.hidden=false;el.querySelector('.lab').textContent=SMALL_T[i];
     const lg=el.querySelector('.leg');if(!G.hasT){lg.hidden=true;return;}lg.hidden=false;
-    const lab=i===1?'머리 쪽 최고':i===2?'프로세서':'최고';
+    const lab=i===1?'머리 쪽 최고':i===2?'프로세서':so?'바깥 옆면 최고':'기기 최고 (내부)';
     lg.innerHTML=`<div class="ends"><span>${T_LO} °C</span><span>${lab} <b>${fmt1(L[i][1])} °C</b></span><span>${T_HI} °C</span></div><div class="bar"></div>`;});
 }
 
@@ -445,7 +446,7 @@ const CMP_G=[['out','겉면 온도'],['in','머리 쪽 면 온도 (안쪽에서)
 function cmpGls(on){
   const C=V3.cmp;C.on=on;$('#vCmp').classList.toggle('on',on);
   const ov=$('#cmpOv');ov.hidden=!on;$('#ovl3d').hidden=on;
-  if(on){const a=G.snapA.rec,b=G.snapB.rec,tx=(r,k)=>k==='in'?`머리 쪽 최고 <b>${fmt1(r.skin)} °C</b>`:k==='part'?`프로세서 <b>${fmt1(r.tmax??r.cpu)} °C</b>`:`최고 <b>${fmt1(r.tmax??r.cpu)} °C</b>`;
+  if(on){const a=G.snapA.rec,b=G.snapB.rec,tx=(r,k)=>k==='in'?`머리 쪽 최고 <b>${fmt1(r.skin)} °C</b>`:k==='part'?`프로세서 <b>${fmt1(r.tmax??r.cpu)} °C</b>`:r.side_out!=null?`바깥 옆면 최고 <b>${fmt1(r.side_out)} °C</b>`:`기기 최고 (내부) <b>${fmt1(r.tmax??r.cpu)} °C</b>`;
     const cell=(k,t,w)=>`<div class="cc" data-k="${k}" data-w="${w}"><span class="lab">${t}</span><div class="leg"><div class="ends"><span>${T_LO} °C</span><span>${tx(w==='a'?a:b,k)}</span><span>${T_HI} °C</span></div><div class="bar"></div></div></div>`;
     ov.innerHTML=`<div class="ch">특허 구조 (초기 설계)<small>${C.mA} g</small></div><div class="ch b">최적 설계<small>${C.mB} g</small></div>`+CMP_G.map(([k,t])=>cell(k,t,'a')+cell(k,t,'b')).join('');
     guide('특허 구조 ↔ 최적 설계','같은 조건 · 같은 색 척도 (25 ~ 50 °C). 수치 = 0.5 mm 정밀 계산, 색 = 특허 1 mm · 최적 0.5 mm 계산');
