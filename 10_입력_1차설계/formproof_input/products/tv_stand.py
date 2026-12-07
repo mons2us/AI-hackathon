@@ -429,7 +429,7 @@ def design(text="", sketch=None, out="out", with_mesh=False, template=None, size
     rep = memo.get(k, out) if with_mesh else None
     if rep is None:
         os.makedirs(out, exist_ok=True)
-        before = os.listdir(out)
+        before = memo.snap(out)
         rep = _design(tv, tid, level_zc(tv, orient, level), out, with_mesh)
         if with_mesh:
             rep = memo.put(k, out, memo.new_files(out, before), rep)

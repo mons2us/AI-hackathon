@@ -61,7 +61,16 @@ def put(k, out, files, data):
     return json.loads(json.dumps(data, ensure_ascii=False, default=_np))
 
 
+def snap(out):
+    """계산 전 출력 폴더 상태 (이름 -> 수정 시각). 같은 폴더에 다시 계산해도 다시 쓴 파일을 놓치지 않게."""
+    return {f: os.stat(os.path.join(out, f)).st_mtime_ns for f in os.listdir(out)}
+
+
 def new_files(out, before):
+    """계산 중 새로 생긴 파일 + (before 가 snap 이면) 다시 쓴 파일."""
+    if isinstance(before, dict):
+        return sorted(f for f in os.listdir(out)
+                      if f not in before or os.stat(os.path.join(out, f)).st_mtime_ns != before[f])
     return sorted(set(os.listdir(out)) - set(before))
 
 

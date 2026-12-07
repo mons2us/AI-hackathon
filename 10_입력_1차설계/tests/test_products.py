@@ -153,7 +153,8 @@ def test_glasses_no_false_positive():
 
 
 def test_glasses_design():
-    """공식 제품 사진 → 'gm' 템플릿 1차 설계: 무게 · 피부 온도 · 클램프 힘(너무 조임) 미충족(통 아세테이트 굵은 뿔테 · 방열 시트 없음), 응력 충족.
+    """공식 제품 사진 → 'gm' 템플릿 1차 설계: 무게 · 피부 온도 미충족(통 아세테이트 굵은 뿔테 · 방열 시트 없음), 클램프 힘 · 응력 충족.
+    (2026-12-04 394405a 사진 실루엣 맞춤 뒤 클램프 힘 0.94 N ≤ 1.1 N 으로 충족 — 그 전에는 '너무 조임' 미충족)
     클램프 힘 = 강성 × 벌림, 온도 = P / (h · 둘레 · (SoC 길이 + 2/m)), m = √(hP/kA) (핀 이론) 손계산."""
     import math as M
     photo = pipeline.decode_image(open(os.path.join(HERE, "examples", "glasses", "젠틀몬스터_구글_삼성_AI글래스.jpg"), "rb").read())
@@ -162,7 +163,7 @@ def test_glasses_design():
     assert rep["template"]["id"] == "AG-gm" and rep["template"]["chosen_by"] == "공식 제품 사진 → 템플릿"
     fe, th = rep["extra"]["fem"], rep["extra"]["thermal"]
     ok = {r["key"]: r["ok"] for r in rep["judge"]["rows"]}
-    assert not ok["mass"] and not ok["skin"] and not ok["clamp_hi"] and ok["clamp_lo"] and ok["clamp_vm"] and ok["bridge_vm"], ok
+    assert not ok["mass"] and not ok["skin"] and ok["clamp_hi"] and ok["clamp_lo"] and ok["clamp_vm"] and ok["bridge_vm"], ok
     assert abs(fe["clamp_N"] - fe["k_N_per_mm"] * G.SPREAD_EACH) < 0.01
     t = G.STYLES["gm"]["temple"]
     per, ac = 2 * (t["h40"] + t["t"]) * 1e-3, t["h40"] * t["t"] * 1e-6       # 다리 앞쪽 부품실 단면 (높이 14.5 × 두께 5.5)

@@ -265,7 +265,7 @@ def _design(text="", sketch=None, image=None, template=None, out="out", with_mes
     spec_core = dict(spec, template=dict(spec["template"], chosen_by=None))
     from . import stage as _stage
     mkey = memo.key("bike", spec_core, bool(with_mesh), *(["최적 설계"] if _stage.OPTIMIZED else []))   # 최적화 후보 도면 제목이 달라 따로 저장
-    before = os.listdir(out)
+    before = memo.snap(out)
     H = memo.get(mkey, out)
     if H is None:
         progress.step("초기 성능 계산 (정밀 시뮬레이션 · 진동 전달)", f"{int(dens.sum()):,} 요소 — 이 명세는 처음 (다음부터 DB)")

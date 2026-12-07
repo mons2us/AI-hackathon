@@ -1045,7 +1045,7 @@ def design(text="", out="out", with_mesh=False, sketch_note=None, chosen_by="텍
     side_grid_png(rho, os.path.join(out, "side_view.png"), f"{tid} 처음 설계 (판 + 기둥) — 측면, 폰 판 좌표")
     from . import memo
     hkey = memo.key("p01", list(map(int, rho)), bool(with_mesh))
-    before = os.listdir(out)
+    before = memo.snap(out)
     HV = memo.get(hkey, out)
     if HV is None:
         HV = _heavy(full, out, with_mesh)

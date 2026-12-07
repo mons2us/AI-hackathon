@@ -830,7 +830,7 @@ def design(text="", image=None, out="out", with_mesh=False, style=None, lens_w=N
     k = memo.key("glasses", GM_VERSION, geo["style"], geo["lens_w_t"], TEMPLE_T, RIM_EXTRA, STYLES[geo["style"]])
     rep = memo.get(k, out) if with_mesh else None
     if rep is None:
-        before = os.listdir(out)
+        before = memo.snap(out)
         rep = _design(geo, out, with_mesh)
         if with_mesh:
             rep = memo.put(k, out, memo.new_files(out, before), rep)
