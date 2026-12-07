@@ -9,6 +9,13 @@ W_ALL = 0.5                   # 목표 = 머리 쪽 면 최고 + W_ALL × 기기
 T_BATT = 45.0
 T_SIDE = None                   # 바깥 옆면(손에 닿는 다리 겉면) 최고 온도 한도 °C
 CU_G = 0.40                   # 시트 구리 질량 (가정) — 특허 구조와 최적 구조 모두 같게
+BAL = dict(nose=None, eard=None)   # 착용 균형 상한 (study 가 특허 값으로)
+def bal_ok(M, lay):
+    if BAL['nose'] is None and BAL['eard'] is None: return True
+    from . import balance as BL
+    W, c = BL.com(M, lay); L = BL.loads(W, c)
+    return (BAL['nose'] is None or 100*L['nose']/W <= BAL['nose'] + 1e-6) and (BAL['eard'] is None or abs(L['ear_l'] - L['ear_r']) <= BAL['eard'] + 1e-6)
+
 MOVE = dict(board=(34.0, 56.0), cell60=(30.0, 60.0), board64=(20.0, 71.0))   # 앞 하우징 안에서 옮길 수 있는 범위 (y 중심) — 특허 형상 기준
 
 def move_ranges():
@@ -150,6 +157,7 @@ def run(M, iters=60, on_frame=None, lay0=None, x0=None, log=print, move_every=4,
                     L2 = dict(lay); L2[nme] = float(np.clip(y + s_, lo, hi))
                     if L2[nme] == y: continue
                     if not PT.part_ok(PT.placed(L2, swap=M.swap), nme): continue     # 부품끼리 틈 ≥ 0.3 mm · 하우징 안 (제조 가능)
+                    if not bal_ok(M, L2): continue                                  # 착용 균형 (코받침 비율 · 귀 좌우 차이) ≤ 특허
                     S2 = pb.solve(L2, rho, t, adj=False)
                     d[s_] = S2['skin_p'] + W_ALL*S2['tmax_p'] + wb*S2['batt_p'] + ws*S2['side_out']
                 if d:

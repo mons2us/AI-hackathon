@@ -6,7 +6,7 @@ from . import geom as GM, parts as PT, model as MD, opt as OP, head as HD
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET = os.path.join(HERE, 'assets', 'scene_v1.json')
 SYM = True    # 좌우 다리 같은 형상 — v6 비교: 대칭 37.25 °C · 비대칭 37.42 °C (비대칭은 탐색 공간만 넓고 더 나은 답을 못 찾음, 프로젝터 +1.9 °C)
-VERSION = 'glasses-layout-v6' + ('-sym' if SYM else '')
+VERSION = 'glasses-layout-v7' + ('-sym' if SYM else '')   # v7: 무게 ≤ 특허 · 착용 균형 ≤ 특허 제약 추가 (v6 기록 유지)
 T_LO, T_HI = 25.0, 50.0
 PATENT = dict(no='US 12,265,226 B2', title='Augmented reality display system (Vuzix)', date='2025-04-01',
               figs=['FIG. 3 평면도 (부품 배치)', 'FIG. 4 측면도', 'FIG. 5 정면도'],
@@ -193,7 +193,12 @@ def _run(on_event, iters, fine, params, initial):
                     elapsed_s=round(time.time() - t0, 1))
     patent_rec = dict(range=list(prng), faces=list(pfaces), t_um=prec['t_um'], **{k_: prec[k_] for k_ in KEYS})
     mass0 = M.mass(OP.CU_G); mass_max = mass0 + params['mass_add']
-    out = dict(version=VERSION, params=params, patent=dict(patent_rec, mass=round(mass0, 1)), none=base, cu_g=OP.CU_G, iters=iters, mass_max=round(mass_max, 1), w_all=OP.W_ALL)
+    from . import balance as BL, ai as AI_
+    W0_, c0_ = BL.com(M, lay0); L0_ = BL.loads(W0_, c0_)
+    bal_lim = dict(nose=float(100*L0_['nose']/W0_), eard=float(abs(L0_['ear_l'] - L0_['ear_r']))) if params.get('bal_keep', 1) else dict(nose=None, eard=None)
+    AI_.BAL.update(bal_lim); OP.BAL.update(bal_lim)
+    out = dict(version=VERSION, params=params, patent=dict(patent_rec, mass=round(mass0, 1)), none=base, cu_g=OP.CU_G, iters=iters, mass_max=round(mass_max, 1), w_all=OP.W_ALL,
+               bal_lim={k_: (round(v_, 2) if v_ is not None else None) for k_, v_ in bal_lim.items()})
     # ⑤-1 형상 · 배치 탐색 (물리 AI)
     from . import ai as AI
     on_event(dict(kind='stage', stage='ai', note='물리 AI: 형상 · 부품 배치 후보를 학습 데이터로 익혀 탐색'))
