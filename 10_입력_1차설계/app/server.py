@@ -519,6 +519,8 @@ class Handler(BaseHTTPRequestHandler):
         req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
         params = patent.params(req.get("params"))
         memo = os.path.join(os.path.dirname(study.ASSET), f"run_{study.VERSION}_{patent.key(params)}.json")
+        # 초기 설계(특허 구조 3D 열해석) 기록: 같은 사양이면 다시 계산하지 않고 바로 보여 줌 (2026-12-08 — 예전엔 매번 25초~수 분 계산)
+        init = os.path.join(os.path.dirname(study.ASSET), f"init_{study.VERSION}_{patent.key(params)}.json")
         mode = req.get("mode") if req.get("mode") == "initial" else "replay" if req.get("mode") == "replay" and os.path.exists(memo) else "live"
         jid = "lay-" + uuid.uuid4().hex[:8]
         now = time.time()
@@ -526,6 +528,15 @@ class Handler(BaseHTTPRequestHandler):
 
         def work():
             try:
+                if mode == "initial" and os.path.exists(init):
+                    with open(init, encoding="utf-8") as f:
+                        M = json.load(f)
+                    J.update(stage="특허 구조 계산 기록 (같은 사양)", ts=time.time())
+                    for e in M["events"]:
+                        J["frames"].append(e)
+                        time.sleep(0.08 if e.get("kind") == "frame" else 0.15)      # 화면이 단계를 따라갈 만큼만 (몇 초)
+                    J.update(rep=dict(result=M["result"], mode=mode, saved=M.get("saved"), cached=True, has_memo=os.path.exists(memo)), done=True)
+                    return
                 if mode == "replay":
                     with open(memo, encoding="utf-8") as f:
                         M = json.load(f)
@@ -546,8 +557,8 @@ class Handler(BaseHTTPRequestHandler):
                             J.update(stage=e["stage"], detail=e.get("note", ""), ts=time.time())
                     res = study.run(on, params=params, initial=mode == "initial")
                     saved = time.strftime("%Y-%m-%d %H:%M")
-                    if mode == "live":
-                        with open(memo, "w", encoding="utf-8") as f:
+                    if mode in ("live", "initial"):
+                        with open(memo if mode == "live" else init, "w", encoding="utf-8") as f:
                             json.dump(dict(result=res, events=ev, saved=saved), f, ensure_ascii=False)
                 J.update(rep=dict(result=res, mode=mode, saved=saved, has_memo=os.path.exists(memo)), done=True)
             except Exception as e:                                      # noqa: BLE001
